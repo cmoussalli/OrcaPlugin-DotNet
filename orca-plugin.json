@@ -1,0 +1,152 @@
+{
+  "manifestVersion": 2,
+  "id": "dotnet",
+  "name": ".Net",
+  "version": "0.5.0",
+  "description": ".NET DevStack for Orca: discover, run and build .NET projects with an error list and live logs; endpoints and .http requests, a Test Explorer with coverage, NuGet, EF Core migrations, SDKs and user secrets; dotnet new scaffolding and references, Docker and Aspire, live counters, traces and dumps; per-worktree ports and an agent bridge; Visual Studio publish profiles (folder, FTP, IIS Web Deploy, packages, container registries, Azure); .NET MAUI platforms (Android, Windows, iOS, Mac Catalyst) with Android device and emulator selection, logcat, and wireless ADB pairing by QR code or pairing code.",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "orcanet",
+        "title": ".NET",
+        "icon": {
+          "path": "M4.5 1H19.5A3.5 3.5 0 0 1 23 4.5V19.5A3.5 3.5 0 0 1 19.5 23H4.5A3.5 3.5 0 0 1 1 19.5V4.5A3.5 3.5 0 0 1 4.5 1ZM2.75 16L4.25 16L4.25 14.5L2.75 14.5ZM5.25 16L6.75 16L6.75 11.1L8.65 16L10.25 16L10.25 8L8.75 8L8.75 12.9L6.85 8L5.25 8ZM11.25 16L15.25 16L15.25 14.5L12.75 14.5L12.75 12.75L14.75 12.75L14.75 11.25L12.75 11.25L12.75 9.5L15.25 9.5L15.25 8L11.25 8ZM16.25 9.5L18 9.5L18 16L19.5 16L19.5 9.5L21.25 9.5L21.25 8L16.25 8Z",
+          "viewBox": "0 0 24 24",
+          "mode": "fill"
+        },
+        "entry": "src/vs/main.ts",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "dotnet.status",
+        "title": "OrcaNet: Show running .NET projects"
+      },
+      {
+        "id": "dotnet.stopAll",
+        "title": "OrcaNet: Stop all running .NET projects"
+      },
+      {
+        "id": "dotnet.test",
+        "title": "OrcaNet: Run all .NET tests",
+        "when": "workspace"
+      },
+      {
+        "id": "dotnet.build",
+        "title": "OrcaNet: Build the workspace solution",
+        "when": "workspace"
+      },
+      {
+        "id": "dotnet.buildTest",
+        "title": "OrcaNet: Build and test (structured result)",
+        "when": "workspace"
+      },
+      {
+        "id": "dotnet.publish",
+        "title": "OrcaNet: Publish with the last used profile",
+        "when": "workspace"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.tool.after"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "status",
+        "text": ".NET",
+        "icon": "blocks",
+        "tooltip": "OrcaNet: no .NET projects running",
+        "command": "dotnet.status"
+      }
+    ],
+    "settings": [
+      {
+        "key": "rootOverride",
+        "title": "Project root override",
+        "description": "Scan this folder instead of the focused workspace. Leave empty to follow the workspace.",
+        "type": "string",
+        "default": "",
+        "placeholder": "C:\\src\\MySolution"
+      },
+      {
+        "key": "openBrowserOnStart",
+        "title": "Open web apps in the default browser on start",
+        "description": "When you start a web or Blazor project, open its URL (plus the launch profile's launchUrl) in the system's default browser as soon as it is listening; an Aspire AppHost opens its dashboard. Restarts and agent-started runs don't open a new tab.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "notifyOnCrash",
+        "title": "Notify when a project crashes",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "sendToAgentSubmit",
+        "title": "Submit errors sent to an agent",
+        "description": "Press Enter after typing an error into the agent's terminal. Off leaves it for you to review and send.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "agentBridge",
+        "title": "Agent bridge in .orcanet/",
+        "description": "Keep .orcanet/status.json up to date in each worktree OrcaNet works in, and run the build, test and run requests agents write to .orcanet/requests/. The folder ignores itself in Git.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "androidSdk",
+        "title": "Android SDK folder",
+        "description": "Where adb and the emulator live, for MAUI Android apps and the Devices window. Leave empty to use ANDROID_HOME, then Android Studio's or Visual Studio's SDK.",
+        "type": "string",
+        "default": "",
+        "placeholder": "C:\\Program Files (x86)\\Android\\android-sdk"
+      },
+      {
+        "key": "crashToAgent",
+        "title": "Send crashes to the agent",
+        "description": "When a project crashes, type its error and last log lines into its worktree's agent (Enter is pressed only when 'Submit errors sent to an agent' is on).",
+        "type": "boolean",
+        "default": false
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}

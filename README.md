@@ -1,1 +1,207 @@
-# OrcaPlugin-DotNet
+# .Net for Orca
+
+**Visual Studio's .NET workflow, inside Orca.** Run, build, test, follow logs, manage packages, migrate databases and publish your .NET solutions without leaving the editor, and let your AI agents do the same.
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/overview-light.png">
+  <img alt="The .Net panel: toolbar, Solution Explorer, Error List and the tool window tabs" src="docs/screenshots/overview-dark.png">
+</picture>
+
+If you know Visual Studio, you already know this panel: the toolbar, Solution Explorer, Error List, Output window and keyboard shortcuts work the way you expect.
+
+- ▶ **Run any project in one click** (web APIs, Blazor, workers, console apps, Aspire, MAUI), with **Hot Reload**.
+- 🔨 **Build, see every error** in a clickable Error List, and **send it to your agent** to fix.
+- 🧪 **Test Explorer** with coverage, **NuGet** manager with vulnerability checks, **EF Core** migrations.
+- 🚀 **Publish** with your existing Visual Studio profiles: folder, FTP, IIS, Docker registries and Azure.
+- 📱 **MAUI on real devices**: pick an emulator or phone, pair over Wi-Fi with a QR code.
+- 🌳 **Worktree-aware**: every worktree runs on its own ports, so you and your agents can run branches side by side.
+
+---
+
+## Contents
+
+- [Solution Explorer and toolbar](#solution-explorer-and-toolbar)
+- [Error List and Output](#error-list-and-output)
+- [Processes](#processes)
+- [Endpoints and .http requests](#endpoints-and-http-requests)
+- [Test Explorer](#test-explorer)
+- [NuGet Package Manager](#nuget-package-manager)
+- [Entity Framework Core](#entity-framework-core)
+- [Environment, SDKs and secrets](#environment-sdks-and-secrets)
+- [Scaffolding: new projects and references](#scaffolding-new-projects-and-references)
+- [Containers and Aspire](#containers-and-aspire)
+- [Publish](#publish)
+- [Diagnostics: live counters, traces and dumps](#diagnostics-live-counters-traces-and-dumps)
+- [MAUI, Android devices and wireless ADB](#maui-android-devices-and-wireless-adb)
+- [Worktrees and AI agents](#worktrees-and-ai-agents)
+- [Install](#install)
+
+---
+
+## Solution Explorer and toolbar
+
+Open any folder with a `.sln`, `.slnx` or project file and your solution appears, laid out like Visual Studio's.
+
+- **Every project at a glance:** C#, F# and VB projects with their kind (Web API, Blazor, MAUI, Worker, Aspire, Test, Library…) and target frameworks. Solution folders, *Solution Items*, your *GitHub Workflows* and the rest of the workspace are all there.
+- **Start what you need:** the green ▶ starts the startup project. Pick another project, a launch profile, *Multiple Startup Projects*, or a saved group of projects (API + frontend + worker in one click).
+- **Hot Reload** (`dotnet watch`), **Run in Terminal**, **Stop All** and **Restart** right on the toolbar; Debug/Release and a target runtime apply to every run and build.
+- **Live status:** running projects show a chip with their port; click it to open the app. Web and Blazor apps open in your browser as soon as they're listening, and an Aspire AppHost opens its dashboard.
+- **Favorites and startup projects** carry over to every worktree of the repository.
+- **Keyboard-first:** F5 start, Shift+F5 stop, Ctrl+Shift+F5 restart, Ctrl+Shift+B build, Ctrl+; search.
+
+## Error List and Output
+
+Build, Rebuild, Clean, Restore and `dotnet format` for a project or the whole solution. Errors and warnings land in an **Error List** you can filter, search and sort; double-click a row to jump to the line. **Send to agent** hands the errors to your AI agent to fix.
+
+The **Output** window streams a live log for every run, colour-coded by level, and understands ASP.NET Core logging, Serilog and JSON logs. Stack traces are grouped with their entry, and *Go To Location* opens the file a stack trace points at.
+
+![The Output window with a live, colour-coded application log](docs/screenshots/output.png)
+
+## Processes
+
+Everything you started, in every worktree. **Scan** finds stray `dotnet` processes, and **Free port** stops whatever is holding a port, like that stuck `dotnet.exe` on 5001.
+
+![The Processes window](docs/screenshots/processes.png)
+
+## Endpoints and .http requests
+
+Every web project's URLs, plus quick links to what actually answers: **Swagger UI**, **Scalar**, **OpenAPI** documents, health checks and the **Aspire dashboard**.
+
+Pick a `.http` or `.rest` file and **send requests** straight from the panel, with environments (`http-client.env.json`), variables, dynamic values like `{{$guid}}`, and named requests that chain (log in, then reuse the token). Responses show status, timing, headers and pretty-printed JSON.
+
+![Endpoints with the running API and its .http requests](docs/screenshots/endpoints.png)
+
+## Test Explorer
+
+All your tests in a tree (project → namespace → class → test) with pass, fail and skip icons and timings.
+
+- **Run All**, run a single node, or **re-run just the failures**.
+- Click a failed test to see its message and stack trace, and **go to** the failing assertion.
+- Tick **Coverage** for line and branch coverage per assembly.
+- **Send to agent** hands the failures to your AI agent.
+
+![The Test Explorer with a failed test and coverage](docs/screenshots/tests.png)
+
+## NuGet Package Manager
+
+- **Installed:** every package across your projects, with a warning when projects disagree on a version.
+- **Updates** and **Vulnerable:** find outdated packages and known vulnerabilities, with severity and advisory links. Update one project or all of them in one click.
+- **Browse:** search every package source at once, including private feeds.
+- **Sources:** add, edit, enable or disable feeds, with credentials for private feeds.
+- Works with **Central Package Management** (`Directory.Packages.props`).
+
+![The NuGet Package Manager showing updates and a vulnerable package](docs/screenshots/nuget.png)
+
+## Entity Framework Core
+
+See which migrations are applied and which are pending. **Add a migration**, **Update Database** (to the latest or to any migration), **Remove Last**, **Revert All**, or generate a **SQL script**. No `dotnet-ef` yet? One click installs it.
+
+![EF Core migrations with applied and pending status](docs/screenshots/ef-core.png)
+
+## Environment, SDKs and secrets
+
+- Installed **SDKs and runtimes**, and which one your workspace uses. **Pin** an SDK in `global.json` with one click.
+- The **HTTPS development certificate**, with *Trust*.
+- Edit each launch profile's **environment variables**.
+- **User secrets**: add, edit and remove them, masked until you choose to show them.
+
+![The Environment window](docs/screenshots/environment.png)
+
+## Scaffolding: new projects and references
+
+Every installed `dotnet new` template, searchable. Pick one and its options appear as a form. Add the new project to your solution and reference it from existing projects in the same step. *References* manages project references and solution membership.
+
+![The New Project window with dotnet new templates](docs/screenshots/scaffold.png)
+
+## Containers and Aspire
+
+- **Aspire:** run your AppHost, open its dashboard, and see the resources it declares (Redis, Postgres, databases, projects) with what each references and whether its container is up.
+- **Docker Compose:** Up, Down, Restart, Build and Pull for each compose file.
+- **Images:** build a Dockerfile with the right context, or publish a container straight from the .NET SDK.
+- **Containers:** start, stop, restart and remove them, open published ports, and stream `docker logs` into the Output window.
+
+![Containers and Aspire: AppHost resources, compose files and images](docs/screenshots/containers.png)
+
+## Publish
+
+Laid out like Visual Studio's Publish page, and it uses **Visual Studio's own `.pubxml` profiles**, so a profile made in one works in the other.
+
+- **Targets:** Folder, FTP/FTPS, IIS Web Deploy and packages, Docker registries (Azure Container Registry, Docker Hub, any registry, local Docker), **Azure App Service**, **Azure Functions** and **Azure Container Apps**.
+- A **New profile wizard** like Visual Studio's, plus **Import** of an Azure `.publishsettings` file.
+- Single file, ReadyToRun, trimming, self-contained, and target runtime.
+- **Generate a GitHub Actions workflow** that publishes the same way.
+- Passwords live in Orca's encrypted secrets, never in your profile files.
+
+![The Publish window with a folder profile and its summary](docs/screenshots/publish.png)
+
+## Diagnostics: live counters, traces and dumps
+
+Pick a running app and watch **live charts**: CPU, memory, GC heap, allocations, thread pool, exceptions, active requests and request latency. Capture a **trace** (with Speedscope or Chromium output), a **memory dump** or a **GC heap dump** in one click. Missing tools install with one click too.
+
+![Live counters for a running API](docs/screenshots/diagnostics.png)
+
+## MAUI, Android devices and wireless ADB
+
+When your startup project is a .NET MAUI app, the toolbar gets a **platform** picker (Android, iOS, Mac Catalyst, Windows) and a **device** picker, just like Visual Studio.
+
+- **Run on Android** emulators and phones. The panel boots an emulator for you and streams your app's **logcat** into the Output window.
+- **Devices window:** every connected phone and emulator; open an `adb shell`, view logcat, take a **screenshot**, or switch a USB phone to Wi-Fi.
+- **Wireless debugging without the hassle:** scan a **QR code** from your phone's *Wireless debugging* settings and it pairs and connects by itself. A pairing code, a direct connection and USB → Wi-Fi work too.
+
+![The Devices window with Android devices, emulators and a QR code for wireless pairing](docs/screenshots/devices.png)
+
+## Worktrees and AI agents
+
+- **Own ports per worktree:** each worktree of your repository runs on its own ports (+10, +20…), so `main` and two feature branches can all run at once without clashing. Aspire dashboards move too.
+- **Run here:** start a project in another worktree without switching to it.
+- **Agents that build and test:** in every worktree, `.orcanet/status.json` tells your AI agent what's running, what failed to build and which tests fail. Agents can ask the panel to build, test, start or stop projects by dropping a small request file. Results come back as structured JSON.
+- **Send failures to agent** (or turn on *Send crashes to the agent*) types the failing build, tests or crash straight into the agent's terminal.
+- When an agent runs `dotnet build` or `dotnet test` in its own terminal, the errors still show up in your Error List.
+
+![Worktrees with their port offsets, and the agent bridge](docs/screenshots/worktrees.png)
+
+---
+
+## Install
+
+You need **Orca 1.4.274 or later** and the **.NET SDK**.
+
+```sh
+orca plugin install cmoussalli/OrcaPlugin-DotNet
+```
+
+The plugin runs .NET tools for you, so Orca asks you to approve its access the first time; re-run the command with the `--approve <fingerprint>` it prints. Then open the **.NET** panel from Orca's sidebar.
+
+### Settings
+
+In Orca **Settings → Plugins → .Net**:
+
+| Setting | What it does |
+|---|---|
+| Project root override | Scan a fixed folder instead of the focused workspace. |
+| Open web apps in the default browser on start | Open a web app's URL (or the Aspire dashboard) as soon as it's listening. On by default. |
+| Notify when a project crashes | A desktop notification when a run crashes. On by default. |
+| Agent bridge in .orcanet/ | Keep `.orcanet/status.json` up to date and answer agent requests. On by default. |
+| Send crashes to the agent | Type a crashed run's error into its worktree's agent. |
+| Submit errors sent to an agent | Press Enter after sending errors to an agent, instead of leaving them for you to review. |
+| Android SDK folder | Where `adb` and the emulator live, for MAUI. Empty finds it automatically. |
+
+### Good to know
+
+- Apps run without a debugger: you get their logs, not breakpoints.
+- Links open in your default browser, not Orca's.
+- iOS and Mac Catalyst need a Mac (simulators only); Windows apps need Windows.
+- Publishing to Azure needs the Azure CLI, signed in (except imported Zip Deploy profiles).
+
+## Development
+
+```sh
+orca plugin test .          # runs the tests (needs the .NET SDK)
+orca plugin dev watch .     # loads this folder into Orca and reloads on changes
+```
+
+The screenshots use the panel's built-in sample data: bundle `src/vs/main.ts` with esbuild and open it in a browser with `?tool=<window>&theme=light|dark`.
+
+## License
+
+[MIT](LICENSE)
