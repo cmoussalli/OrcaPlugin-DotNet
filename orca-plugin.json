@@ -4,8 +4,48 @@
   "name": ".Net",
   "version": "0.5.0",
   "description": ".NET DevStack for Orca: discover, run and build .NET projects with an error list and live logs; endpoints and .http requests, a Test Explorer with coverage, NuGet, EF Core migrations, SDKs and user secrets; dotnet new scaffolding and references, Docker and Aspire, live counters, traces and dumps; per-worktree ports and an agent bridge; Visual Studio publish profiles (folder, FTP, IIS Web Deploy, packages, container registries, Azure); .NET MAUI platforms (Android, Windows, iOS, Mac Catalyst) with Android device and emulator selection, logcat, and wireless ADB pairing by QR code or pairing code.",
+  "author": {
+    "name": "Caesar Moussalli"
+  },
   "license": "MIT",
+  "repository": "https://github.com/cmoussalli/OrcaPlugin-DotNet",
   "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": ".Net for Orca: Visual Studio's .NET workflow inside Orca, with the .NET panel showing the Solution Explorer and the Test Explorer"
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-run.png",
+      "alt": "The .NET panel with a Visual Studio-style toolbar, the Solution Explorer with a running Web API on port 5096, and its live colour-coded log in the Output window",
+      "caption": "Run any project in one click and follow its live, colour-coded log. Demonstration data."
+    },
+    {
+      "path": "assets/screenshot-tests.png",
+      "alt": "The Test Explorer with a tree of test projects, classes and tests, one failed test, run counts and code coverage",
+      "caption": "Test Explorer: run all, one test or just the failures, with code coverage. Demonstration data."
+    },
+    {
+      "path": "assets/screenshot-publish.png",
+      "alt": "The Publish window with a folder publish profile, its last successful publish and the profile summary",
+      "caption": "Publish with Visual Studio's own profiles: folder, FTP, IIS, Docker registries and Azure. Demonstration data."
+    },
+    {
+      "path": "assets/screenshot-diagnostics.png",
+      "alt": "Diagnostics with live charts of CPU, working set, GC heap, allocations, thread pool, exceptions, active requests and request latency for a running API",
+      "caption": "Live counters, traces and memory dumps for a running app. Demonstration data."
+    },
+    {
+      "path": "assets/screenshot-devices.png",
+      "alt": "The Devices window for a .NET MAUI app with Android phones and emulators, and a QR code for wireless ADB pairing",
+      "caption": "MAUI on Android phones and emulators, with wireless pairing by QR code. Demonstration data."
+    },
+    {
+      "path": "assets/screenshot-worktrees.png",
+      "alt": "The Worktrees window listing three worktrees with their port offsets and running projects, plus the agent bridge's last build and test results",
+      "caption": "Every worktree on its own ports, and an agent bridge for build and test results. Demonstration data."
+    }
+  ],
   "engines": {
     "orca": ">=1.4.274"
   },
