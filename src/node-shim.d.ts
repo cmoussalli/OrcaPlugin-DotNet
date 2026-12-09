@@ -35,7 +35,7 @@ declare module 'node:child_process' {
   export function execFile(
     file: string,
     args: readonly string[],
-    options: { windowsHide?: boolean; windowsVerbatimArguments?: boolean; maxBuffer?: number; timeout?: number; encoding?: 'utf8' },
+    options: { windowsHide?: boolean; windowsVerbatimArguments?: boolean; maxBuffer?: number; timeout?: number; encoding?: 'utf8'; env?: Record<string, string | undefined> },
     callback: (error: (Error & { code?: number | string }) | null, stdout: string, stderr: string) => void
   ): ChildProcess
   export function execFile(
@@ -56,6 +56,7 @@ declare module 'node:fs/promises' {
   export interface Stats {
     isFile(): boolean
     isDirectory(): boolean
+    isSymbolicLink(): boolean
     mtimeMs: number
     size: number
   }
@@ -72,6 +73,7 @@ declare module 'node:fs/promises' {
   export function readFile(path: string, encoding: 'utf8'): Promise<string>
   export function writeFile(path: string, data: string | Uint8Array, encoding?: 'utf8'): Promise<void>
   export function stat(path: string): Promise<Stats>
+  export function lstat(path: string): Promise<Stats>
   export function access(path: string): Promise<void>
   export function mkdir(path: string, options?: { recursive?: boolean }): Promise<string | undefined>
   export function mkdtemp(prefix: string): Promise<string>
@@ -173,3 +175,4 @@ declare const process: {
   readonly pid: number
   kill(pid: number, signal?: string | number): true
 }
+

@@ -29,8 +29,11 @@ import {
   parseNupkgName,
   parsePackageList,
   parseSearch,
+  canSendCredentials,
+  sameOrigin,
   serviceUrl,
   setCentralVersion,
+  setSourceCredential,
   setSourceDisabled,
   type ConfigCredential,
   type ParsedConfig
@@ -325,7 +328,13 @@ export class Nuget {
     const feeds: Feed[] = mergeConfigs(configs).map((s) => {
       const local = !isUrl(s.url)
       const url = local && !/^[a-z][a-z0-9+.-]*:\/\//i.test(s.url) ? path.resolve(path.dirname(s.file), s.url) : s.url
-      const c = s.credential
+      let c = s.credential
+      let credentialNote = s.credentialWithheld
+      if (c && !local && !canSendCredentials(url)) {
+        // Never over plain http: anyone on the way could read the password.
+        credentialNote = `The stored credentials are not sent: ${url} is not https://.`
+        c = null
+      }
       return {
         name: s.name,
         url,
@@ -336,6 +345,7 @@ export class Nuget {
         protocolVersion: s.protocolVersion,
         credentials: c?.clearText ? 'clear' : c?.encrypted ? 'encrypted' : 'none',
         username: c?.username ?? null,
+        credentialNote,
         local,
         credential: c
       }
@@ -347,6 +357,7 @@ export class Nuget {
       sources: feeds.map(({ credential: _, ...s }) => s),
       workspace: target(workspaceFile ?? path.join(root, 'nuget.config'), !!workspaceFile),
       user: target(userFile, await exists(userFile)),
+      clearTextPasswords: !isWindows,
       readAt: Date.now(),
       error: errors.length ? errors.join('\n') : null
     }
@@ -376,8 +387,21 @@ export class Nuget {
     return { ...read, source }
   }
 
-  /** Adds a source to the workspace's or the user's NuGet.Config, or updates the one of that name there. */
-  async saveSource(input: { name: string; url: string; target: 'workspace' | 'user'; username?: string; password?: string }): Promise<NugetState> {
+  /**
+   * Adds a source to the workspace's or the user's NuGet.Config, or updates the one of that name
+   * there. `dotnet nuget` writes the source; Orca Dot Net writes the credentials itself, so the password
+   * is never on a command line: on Windows it is encrypted the way NuGet does (DPAPI, current user,
+   * with the password passed on standard input), elsewhere NuGet only reads it in clear text, which a
+   * workspace config (one that is easily committed) gets only when explicitly allowed.
+   */
+  async saveSource(input: {
+    name: string
+    url: string
+    target: 'workspace' | 'user'
+    username?: string
+    password?: string
+    allowClearTextInWorkspace?: boolean
+  }): Promise<NugetState> {
     const root = await this.workspace()
     const name = input.name.trim()
     const url = input.url.trim()
@@ -386,9 +410,18 @@ export class Nuget {
     if (!name || name.startsWith('-') || /[\x00-\x1f"<>]/.test(name)) fail('invalid_params', 'Give the source a name (no quotes or angle brackets).')
     if (!isUrl(url) && !path.isAbsolute(url)) fail('invalid_params', 'The source is an https:// feed URL (ending in index.json for v3) or the full path of a folder.')
     if (!username !== !password) fail('invalid_params', 'Enter both a user name and a password (or personal access token), or neither.')
+    if (/[\x00-\x1f]/.test(username) || password.includes('\0')) fail('invalid_params', 'The user name and password may not contain control characters.')
+    if (username && !canSendCredentials(url)) fail('invalid_params', 'Credentials can only be saved for an https:// feed: over plain http anyone on the way could read them.')
+    if (username && !isWindows && input.target === 'workspace' && !input.allowClearTextInWorkspace)
+      fail(
+        'invalid_params',
+        'On this system NuGet stores the password in clear text, and the workspace nuget.config is easily committed. Save the source with its credentials in the User config instead, or explicitly allow clear text in the workspace config.'
+      )
     const { sources } = await this.readSources(root)
     const target = input.target === 'user' ? sources.user : sources.workspace
     if (!target) fail('unavailable', 'Open a workspace first.')
+    // Encrypt first: a failure leaves the config untouched.
+    const secret = username ? (isWindows ? { username, password: await this.encrypt(password) } : { username, clearTextPassword: password }) : null
     let created = false
     if (!(await exists(target.file))) {
       // A missing user config would otherwise come back with nuget.org; keep it there.
@@ -399,21 +432,34 @@ export class Nuget {
     const verb = inFile ? 'update' : 'add'
     const args = inFile ? ['nuget', 'update', 'source', name, '--source', url] : ['nuget', 'add', 'source', url, '--name', name]
     args.push('--configfile', target.file)
-    if (username) {
-      args.push('--username', username, '--password', password)
-      // NuGet encrypts passwords on Windows only.
-      if (!isWindows) args.push('--store-password-in-clear-text')
-    }
-    const shown = args.map((a, i) => (args[i - 1] === '--password' ? '****' : /\s/.test(a) ? `"${a}"` : a))
-    this.host.log(NUGET_SOURCE, `── ${new Date().toLocaleTimeString()} dotnet ${shown.join(' ')}`)
-    const result = await this.host.exec(args, root, { source: NUGET_SOURCE, echo: false }).done
+    const result = await this.host.exec(args, root, { source: NUGET_SOURCE }).done
     if (result.code !== 0) {
       if (created) await unlink(target.file).catch(() => undefined)
       fail('action_failed', tail(`${result.stdout}\n${result.stderr}`, 3) || `dotnet nuget ${verb} source failed.`)
     }
+    if (secret) {
+      const xml = await readFile(target.file, 'utf8')
+      const next = setSourceCredential(xml, name, secret)
+      if (next === xml) fail('action_failed', `Could not save the credentials in ${target.configPath}: it has no <configuration> element.`)
+      await writeFile(target.file, next, 'utf8')
+      this.host.log(NUGET_SOURCE, `── ${target.configPath}: saved the credentials of ${name} (${isWindows ? 'encrypted for your Windows account' : 'in clear text'})`)
+    }
     this.host.log(NUGET_SOURCE, `── ${target.configPath}: ${verb === 'add' ? 'added' : 'updated'} source ${name}`)
     for (const key of [...this.indexes.keys()]) if (key.startsWith(`${url}#`)) this.indexes.delete(key)
     return this.updateSources(root)
+  }
+
+  /** NuGet's EncryptionUtility on Windows: DPAPI, current user, entropy "NuGet". The password goes in on stdin. */
+  private async encrypt(password: string): Promise<string> {
+    const script =
+      "Add-Type -AssemblyName System.Security; $p = [Convert]::FromBase64String([Console]::In.ReadToEnd().Trim()); $b = [Security.Cryptography.ProtectedData]::Protect($p, [Text.Encoding]::UTF8.GetBytes('NuGet'), 'CurrentUser'); [Console]::Out.Write([Convert]::ToBase64String($b))"
+    const r = await this.host.exec(['-NoProfile', '-NonInteractive', '-Command', script], homedir(), {
+      file: 'powershell.exe',
+      input: Buffer.from(password, 'utf8').toString('base64')
+    }).done
+    const b64 = r.stdout.trim()
+    if (r.code !== 0 || !/^[A-Za-z0-9+/]+=*$/.test(b64)) fail('action_failed', `Could not encrypt the password: ${tail(r.stderr, 2) || 'PowerShell failed'}`)
+    return b64
   }
 
   async removeSource(name: string): Promise<NugetState> {
@@ -486,11 +532,27 @@ export class Nuget {
     return pending
   }
 
-  private async fetchFeed(feed: Feed, url: string): Promise<Response> {
-    const auth = await this.authHeader(feed)
-    const res = await fetch(url, { headers: auth ? { Authorization: auth } : {}, signal: AbortSignal.timeout(FETCH_TIMEOUT) })
-    if (res.status === 401 || res.status === 403)
-      throw new Error(auth ? `the feed refused the stored credentials (${res.status})` : `the feed needs credentials (${res.status}): add a user name and password or token`)
+  /**
+   * GETs `url` for a feed. The feed's credentials go only to https:// URLs of the same origin as
+   * the feed's own URL: a service index whose `@id` resources (or redirects) point at another host
+   * is still read, just without the Authorization header.
+   */
+  private async fetchFeed(feed: Feed, url: string, redirects = 0): Promise<Response> {
+    const send = !!feed.credential && canSendCredentials(url) && sameOrigin(feed.url, url)
+    const auth = send ? await this.authHeader(feed) : null
+    // With credentials, redirects are followed by hand so the header never follows one to another host.
+    const res = await fetch(url, { headers: auth ? { Authorization: auth } : {}, redirect: auth ? 'manual' : 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT) })
+    if (auth && res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location || redirects >= 5) throw new Error(`the feed answered ${res.status} without a usable redirect`)
+      return this.fetchFeed(feed, new URL(location, url).href, redirects + 1)
+    }
+    if (res.status === 401 || res.status === 403) {
+      if (auth) throw new Error(`the feed refused the stored credentials (${res.status})`)
+      if (feed.credential && !sameOrigin(feed.url, url))
+        throw new Error(`${new URL(url).host} asks for credentials (${res.status}), but it is not the feed's host (${new URL(feed.url).host}): Orca Dot Net does not send the feed's credentials there`)
+      throw new Error(feed.credentialNote ? `the feed needs credentials (${res.status}). ${feed.credentialNote}` : `the feed needs credentials (${res.status}): add a user name and password or token`)
+    }
     return res
   }
 
@@ -511,6 +573,8 @@ export class Nuget {
     }
     const url = serviceUrl(await index, type)
     if (!url) throw new Error(`the feed does not offer ${type}`)
+    // Resources are fetched with the feed's credentials only on the feed's own https origin (see fetchFeed).
+    if (!/^https?:\/\//i.test(url)) throw new Error(`the feed's ${type} is not an http(s) URL`)
     return url
   }
 

@@ -374,7 +374,7 @@ function qrPanel(s: MauiState): Child[] {
       h(
         'div',
         { class: 'qr-steps' },
-        h('ol', null, h('li', null, 'On the phone: Settings → Developer options → ', h('b', null, 'Wireless debugging'), ' (turn it on).'), h('li', null, 'Tap ', h('b', null, 'Pair device with QR code'), '.'), h('li', null, 'Scan this code. OrcaNet pairs and connects by itself.')),
+        h('ol', null, h('li', null, 'On the phone: Settings → Developer options → ', h('b', null, 'Wireless debugging'), ' (turn it on).'), h('li', null, 'Tap ', h('b', null, 'Pair device with QR code'), '.'), h('li', null, 'Scan this code. Orca Dot Net pairs and connects by itself.')),
         h('div', { class: `note inline-ic ${qr.status === 'failed' ? 'err' : ''}` }, ic(qr.status === 'done' ? 'check' : qr.status === 'failed' ? 'error' : 'running'), statusText[qr.status], qr.message && qr.status !== 'waiting' ? ` ${qr.message}` : ''),
         h('div', { class: 'note' }, 'Nothing happens after scanning? adb finds the phone through mDNS: allow adb through the firewall on private networks, or use a pairing code.'),
         h(
@@ -484,7 +484,7 @@ function connectPanel(s: MauiState): Child[] {
 function usbPanel(s: MauiState): Child[] {
   const usb = s.devices.filter((d) => d.kind === 'usb' && d.state === 'device')
   return [
-    h('div', { class: 'note' }, 'For Android 10 and older (works on newer ones too): with the phone on a USB cable and on the same Wi-Fi as this computer, OrcaNet reads its Wi-Fi address, runs adb tcpip, and connects to it. Then unplug the cable. Wi-Fi debugging stays on until the phone restarts.'),
+    h('div', { class: 'note' }, 'For Android 10 and older (works on newer ones too): with the phone on a USB cable and on the same Wi-Fi as this computer, Orca Dot Net reads its Wi-Fi address, runs adb tcpip, and connects to it. Then unplug the cable. Wi-Fi debugging stays on until the phone restarts.'),
     h(
       'div',
       { class: 'form-row' },
@@ -569,7 +569,7 @@ export const mauiTool: ToolModule = {
     )
     if (!s) return [bar, empty(F.loading ? 'Looking for the Android SDK and devices…' : '')]
     const tools = s.adb?.error
-      ? [h('div', { class: 'note err inline-ic' }, ic('error'), s.adb.error), h('div', { class: 'note' }, 'Set the folder in Settings → Plugins → OrcaNet → Android SDK folder, then press ⟳.')]
+      ? [h('div', { class: 'note err inline-ic' }, ic('error'), s.adb.error), h('div', { class: 'note' }, 'Set the folder in Settings → Plugins → Orca Dot Net → Android SDK folder, then press ⟳.')]
       : null
     return [
       bar,

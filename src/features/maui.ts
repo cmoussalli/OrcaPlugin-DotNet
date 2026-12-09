@@ -8,6 +8,8 @@ import { homedir } from 'node:os'
 import path from 'node:path'
 import { logcatSource, MAUI_SOURCE, type AdbDevice, type MauiState, type ProjectInfo } from '../protocol.ts'
 import {
+  isAdbSerial,
+  isAndroidPackage,
   isPairingCode,
   mauiFrameworks,
   mauiRunArgs,
@@ -61,14 +63,32 @@ export type Follow = { handle: ExecHandle; stopApp: () => Promise<void> }
 
 const hostOf = (address: string): string => address.replace(/:\d+$/, '').replace(/^\[|\]$/g, '')
 
-/** A Windows path without spaces (its 8.3 form), so it can be typed into any shell; the path itself when there is none. */
+/**
+ * A Windows path without spaces (its 8.3 form), so it can be typed into any shell; the path itself
+ * when there is none. The script is static and the path travels in an environment variable, so no
+ * character in it (quotes, `%`, `&`) is ever parsed by a shell.
+ */
 function shortPath(file: string): Promise<string> {
+  const script = '[Console]::Out.Write((New-Object -ComObject Scripting.FileSystemObject).GetFile($env:ORCANET_PATH).ShortPath)'
   return new Promise((resolve) =>
-    execFile('cmd.exe', ['/d', '/c', `for %A in ("${file}") do @echo %~sA`], { windowsHide: true, windowsVerbatimArguments: true, timeout: 5000, encoding: 'utf8' }, (error, stdout) => {
-      const short = stdout?.trim()
-      resolve(!error && short && !/\s/.test(short) ? short : file)
-    })
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 10000, encoding: 'utf8', env: { ...process.env, ORCANET_PATH: file } },
+      (error, stdout) => {
+        const short = stdout?.trim()
+        resolve(!error && short && !/\s/.test(short) ? short : file)
+      }
+    )
   )
+}
+
+/** A program path that can be typed as-is into cmd.exe, PowerShell or a POSIX shell. */
+const PLAIN_PROGRAM = /^[A-Za-z0-9_.:\\/~-]+$/
+
+function checkSerial(serial: unknown): string {
+  if (!isAdbSerial(serial)) fail('invalid_params', 'That is not a valid adb device serial.')
+  return serial
 }
 
 export class Maui {
@@ -148,7 +168,7 @@ export class Maui {
             version: null,
             error: sdk.path
               ? `adb did not run: ${tail(`${r.stdout}\n${r.stderr}`, 2)}`
-              : 'No Android SDK found. Install Android Studio or Visual Studio\'s .NET MAUI workload, or set the SDK folder in Settings → Plugins → OrcaNet.'
+              : 'No Android SDK found. Install Android Studio or Visual Studio\'s .NET MAUI workload, or set the SDK folder in Settings → Plugins → Orca Dot Net.'
           }
   }
 
@@ -170,7 +190,7 @@ export class Maui {
   }
 
   private async adb(args: string[], opts: { serial?: string; timeout?: number; log?: boolean } = {}): Promise<ExecResult> {
-    return this.run(await this.adbPath(), opts.serial ? ['-s', opts.serial, ...args] : args, opts)
+    return this.run(await this.adbPath(), opts.serial ? ['-s', checkSerial(opts.serial), ...args] : args, opts)
   }
 
   // ---------------------------------------------------------------- state
@@ -386,6 +406,7 @@ export class Maui {
   }
 
   async disconnect(serial: string): Promise<MauiState> {
+    checkSerial(serial)
     const r = await this.adb(['disconnect', serial], { timeout: 10000, log: true })
     this.say(r.code === 0 && !/error|no such/i.test(r.stdout + r.stderr), tail(`${r.stdout}\n${r.stderr}`, 1) || `Disconnected ${serial}.`)
     await this.refreshDevices()
@@ -394,6 +415,7 @@ export class Maui {
 
   /** Android 10 and older: `adb tcpip` on a USB device, then connect to its Wi-Fi address. */
   async tcpip(serial: string, port = 5555): Promise<MauiState> {
+    checkSerial(serial)
     const device = (await this.refreshDevices()).find((d) => d.serial === serial)
     if (!device || device.state !== 'device') fail('invalid_params', `${serial} is not connected.`)
     if (device.kind !== 'usb') fail('invalid_params', `${serial} is not on a USB cable.`)
@@ -518,16 +540,25 @@ export class Maui {
   // ---------------------------------------------------------------- device tools
 
   async shell(serial: string): Promise<{ terminalId: string }> {
+    checkSerial(serial)
     const adb = await this.adbPath()
     const workspaceId = this.host.discovery()?.workspaceId
     if (!workspaceId) fail('unavailable', 'Open a workspace in Orca first: the shell opens in one of its terminals.')
-    // The terminal's shell is unknown (cmd, PowerShell, a Unix shell): keep the command free of quotes.
-    const program = /\s/.test(adb) ? (isWindows ? await shortPath(adb) : `'${adb.replace(/'/g, `'\\''`)}'`) : adb
+    // The terminal's shell is unknown (cmd, PowerShell, a Unix shell): keep the command free of
+    // quotes on Windows (the 8.3 path), single-quote it on Unix, and refuse anything else.
+    let program = adb
+    if (!PLAIN_PROGRAM.test(program)) {
+      if (isWindows) program = await shortPath(adb)
+      else if (!/[\r\n\0]/.test(adb)) program = `'${adb.replace(/'/g, `'\\''`)}'`
+    }
+    if (isWindows ? !PLAIN_PROGRAM.test(program) : /[\r\n\0]/.test(program))
+      fail('unavailable', `adb's path (${adb}) has characters a terminal would interpret. Move the Android SDK to a plain folder or set it in Settings → Plugins → Orca Dot Net.`)
     const device = this.state.devices.find((d) => d.serial === serial)
     return this.host.orca.host.call('terminal.create', { workspaceId, title: `adb shell ${device?.model ?? serial}`, command: `${program} -s ${serial} shell` })
   }
 
   async logcat(serial: string, stop = false): Promise<MauiState> {
+    checkSerial(serial)
     const running = this.logcats.get(serial)
     if (stop || running) {
       await running?.cancel()
@@ -547,6 +578,7 @@ export class Maui {
   }
 
   async screenshot(serial: string): Promise<{ name: string; base64: string }> {
+    checkSerial(serial)
     const adb = await this.adbPath()
     const png = await new Promise<Buffer>((resolve, reject) =>
       execFile(adb, ['-s', serial, 'exec-out', 'screencap', '-p'], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024, timeout: 20000, windowsHide: true }, (error, stdout) =>
@@ -572,7 +604,7 @@ export class Maui {
     const os = process.platform
     const frameworks = mauiFrameworks(project.targetFrameworks, os)
     if (!frameworks.length)
-      fail('invalid_params', `${project.name} lists no platform target framework (net…-android, -ios, -maccatalyst or -windows) OrcaNet can read.`)
+      fail('invalid_params', `${project.name} lists no platform target framework (net…-android, -ios, -maccatalyst or -windows) Orca Dot Net can read.`)
     const fw = pickFramework(frameworks, prefs.mauiFramework[project.relPath], os)
     if (!fw)
       fail('unavailable', `None of ${project.name}'s platforms run on this machine (${frameworks.map((f) => PLATFORM_LABEL[f.platform]).join(', ')}). iOS and Mac Catalyst need a Mac.`)
@@ -580,6 +612,7 @@ export class Maui {
     if (fw.platform === 'android') {
       await this.adbPath()
       let serial = prefs.androidDevice
+      if (serial && !serial.startsWith('avd:')) checkSerial(serial)
       if (serial.startsWith('avd:')) {
         const avd = serial.slice(4)
         const devices = await this.refreshDevices()
@@ -613,7 +646,8 @@ export class Maui {
         args: mauiRunArgs({ projectFile: project.id, tfm: fw.tfm, platform: 'android', configuration, androidSerial: serial, androidSdk: this.state.sdk.source === 'setting' ? this.state.sdk.path : null }),
         target: `Android · ${name}${name !== serial && serial ? ` (${serial})` : ''}`,
         deployOnly: true,
-        follow: prefs.mauiLogcat && project.applicationId && serial ? { serial, appId: project.applicationId } : null
+        // Only a valid package name reaches `adb shell` (the device runs it through /bin/sh -c).
+        follow: prefs.mauiLogcat && isAndroidPackage(project.applicationId) && serial ? { serial, appId: project.applicationId } : null
       }
     }
     if (fw.platform === 'ios') {
@@ -638,6 +672,11 @@ export class Maui {
    * ends when the app does. Null when the app's process never showed up.
    */
   async follow(f: { serial: string; appId: string }, onLine: (line: string, stream: 'out' | 'err') => void, log: (text: string) => void, stopped: () => boolean): Promise<Follow | null> {
+    checkSerial(f.serial)
+    if (!isAndroidPackage(f.appId)) {
+      log(`── "${f.appId}" is not a valid Android package name; not following its logcat.`)
+      return null
+    }
     let pid: number | null = null
     for (let i = 0; i < 30 && !stopped() && !this.disposed; i++) {
       pid = parsePid((await this.adb(['shell', 'pidof', '-s', f.appId], { serial: f.serial, timeout: 5000 })).stdout)

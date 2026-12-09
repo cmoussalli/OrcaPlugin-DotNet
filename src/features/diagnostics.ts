@@ -98,7 +98,7 @@ export class Diagnostics {
   }
 
   async installTool(tool: DiagTool): Promise<DiagState> {
-    if (!DIAG_TOOLS.includes(tool)) fail('invalid_params', `${tool} is not a diagnostics tool OrcaNet installs.`)
+    if (!DIAG_TOOLS.includes(tool)) fail('invalid_params', `${tool} is not a diagnostics tool Orca Dot Net installs.`)
     if (this.state.busy) fail('conflict', `${this.state.busy} Wait for it to finish.`)
     this.state.busy = `Installing ${tool}…`
     this.state.error = null
@@ -113,7 +113,7 @@ export class Diagnostics {
     return this.checkTools()
   }
 
-  /** The apps OrcaNet runs (resolved from `dotnet run` to the app process), then other .NET apps of the workspace. */
+  /** The apps Orca Dot Net runs (resolved from `dotnet run` to the app process), then other .NET apps of the workspace. */
   async targets(): Promise<DiagTarget[]> {
     const runs = this.host.runs()
     const roots = [...new Set([this.host.discovery()?.root, ...runs.map((r) => r.root)].filter((r): r is string => !!r))]
@@ -140,7 +140,7 @@ export class Diagnostics {
 
   private checkPid(pid: number): void {
     if (!Number.isInteger(pid) || pid <= 0) fail('invalid_params', 'Not a process id.')
-    if (pid === process.pid) fail('invalid_params', 'That is the OrcaNet worker itself.')
+    if (pid === process.pid) fail('invalid_params', 'That is the Orca Dot Net worker itself.')
   }
 
   private nameOf(pid: number): string {

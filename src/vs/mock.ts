@@ -71,12 +71,13 @@ function featureSamples(now: number): Record<string, (input: Record<string, unkn
     cpm: null,
     sources: {
       sources: [
-        { name: 'nuget.org', url: 'https://api.nuget.org/v3/index.json', enabled: true, file: 'C:\\Users\\me\\AppData\\Roaming\\NuGet\\NuGet.Config', configPath: '~/AppData/Roaming/NuGet/NuGet.Config', scope: 'user', protocolVersion: '3', credentials: 'none', username: null, local: false },
-        { name: 'Contoso', url: 'https://pkgs.dev.azure.com/contoso/_packaging/main/nuget/v3/index.json', enabled: true, file: `${ids.root}\\nuget.config`, configPath: 'nuget.config', scope: 'workspace', protocolVersion: null, credentials: 'encrypted', username: 'me', local: false },
-        { name: 'Local', url: 'C:\\packages', enabled: false, file: `${ids.root}\\nuget.config`, configPath: 'nuget.config', scope: 'workspace', protocolVersion: null, credentials: 'none', username: null, local: true }
+        { name: 'nuget.org', url: 'https://api.nuget.org/v3/index.json', enabled: true, file: 'C:\\Users\\me\\AppData\\Roaming\\NuGet\\NuGet.Config', configPath: '~/AppData/Roaming/NuGet/NuGet.Config', scope: 'user', protocolVersion: '3', credentials: 'none', username: null, credentialNote: null, local: false },
+        { name: 'Contoso', url: 'https://pkgs.dev.azure.com/contoso/_packaging/main/nuget/v3/index.json', enabled: true, file: `${ids.root}\\nuget.config`, configPath: 'nuget.config', scope: 'workspace', protocolVersion: null, credentials: 'encrypted', username: 'me', credentialNote: null, local: false },
+        { name: 'Local', url: 'C:\\packages', enabled: false, file: `${ids.root}\\nuget.config`, configPath: 'nuget.config', scope: 'workspace', protocolVersion: null, credentials: 'none', username: null, credentialNote: null, local: true }
       ],
       workspace: { file: `${ids.root}\\nuget.config`, configPath: 'nuget.config', exists: true },
       user: { file: 'C:\\Users\\me\\AppData\\Roaming\\NuGet\\NuGet.Config', configPath: '~/AppData/Roaming/NuGet/NuGet.Config', exists: true },
+      clearTextPasswords: false,
       readAt: now,
       error: null
     },
@@ -334,6 +335,7 @@ function devstackSamples(now: number): Record<string, (input: Record<string, unk
     }),
     'worktrees.get': () => worktrees,
     'agent.report': () => report,
+    'agent.bridge': () => ({ allowed: true, enabled: true }),
     'agent.run': () => ({ ...report, request: { action: 'build-test', ok: false, message: 'Build failed: 1 error(s), 1 warning(s).' } }),
     'files.list': (i) => {
       const dir = String(i.dir)

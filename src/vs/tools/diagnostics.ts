@@ -183,7 +183,7 @@ export const diagTool: ToolModule = {
       select({
         value: F.pid ? String(F.pid) : '',
         options: targets.length
-          ? targets.map((t) => ({ value: String(t.pid), label: `${t.name} (pid ${t.pid})${t.projectId ? '' : ' · not started by OrcaNet'}` }))
+          ? targets.map((t) => ({ value: String(t.pid), label: `${t.name} (pid ${t.pid})${t.projectId ? '' : ' · not started by Orca Dot Net'}` }))
           : [{ value: '', label: F.scanning ? 'Looking for .NET apps…' : running ? 'No app process yet' : 'No running .NET app' }],
         onChange: (v) => ((F.pid = Number(v) || null), ctx.redraw()),
         width: '300px'

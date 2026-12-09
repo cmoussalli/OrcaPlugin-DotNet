@@ -404,6 +404,11 @@ export type NugetSource = {
   /** Stored credentials: none, a clear-text password, or one NuGet encrypted. */
   credentials: 'none' | 'clear' | 'encrypted'
   username: string | null
+  /**
+   * Why credentials stored for this name are not used: another config re-points the name to a
+   * different URL than the one the credentials were saved for, or the URL is not https://.
+   */
+  credentialNote: string | null
   /** A folder of .nupkg files rather than a feed URL. */
   local: boolean
 }
@@ -415,6 +420,8 @@ export type NugetSources = {
   sources: NugetSource[]
   workspace: NugetConfigTarget | null
   user: NugetConfigTarget
+  /** Saved passwords are stored in clear text (macOS and Linux: NuGet encrypts on Windows only). */
+  clearTextPasswords: boolean
   readAt: number
   error: string | null
 }
@@ -606,7 +613,7 @@ export type DiagTool = 'dotnet-counters' | 'dotnet-trace' | 'dotnet-dump' | 'dot
 export type DiagTarget = {
   pid: number
   name: string
-  /** The OrcaNet run it belongs to. */
+  /** The Orca Dot Net run it belongs to. */
   projectId: string | null
   commandLine: string
 }
@@ -785,7 +792,7 @@ export const PUBLISH_SOURCE = 'publish'
  * - container: a container registry or the local Docker.
  * - azure-webapp, azure-functions: Azure App Service and Azure Functions (zip deploy).
  * - azure-containerapp: Azure Container Apps.
- * - other: a method OrcaNet does not know, handed to `dotnet publish` as it is.
+ * - other: a method Orca Dot Net does not know, handed to `dotnet publish` as it is.
  */
 export type PublishTarget =
   | 'folder'
@@ -923,6 +930,8 @@ declare module 'orca' {
     'agent.run': { input: { action: AgentAction; project?: string | null; filter?: string | null }; output: AgentReport }
     /** Types a summary of the current failures (build, tests, crashed runs) into the agent. */
     'agent.sendReport': { input: Record<string, never>; output: SendResult }
+    /** The agent bridge of the focused worktree: whether the setting allows it and whether it is on here; `enable` switches it. */
+    'agent.bridge': { input: { enable?: boolean }; output: { allowed: boolean; enabled: boolean } }
 
     // 14. Publish
     'publish.get': { input: { force?: boolean }; output: PublishState }
@@ -1047,7 +1056,12 @@ declare module 'orca' {
     'nuget.sources': { input: Record<string, never>; output: NugetState }
     /** Adds a source to the workspace's or the user's NuGet.Config, or updates the one of that name there. */
     'nuget.saveSource': {
-      input: { name: string; url: string; target: 'workspace' | 'user'; username?: string; password?: string }
+      /**
+       * The password never goes on a command line. Where NuGet cannot encrypt it (macOS, Linux) it is
+       * written in clear text, which a workspace nuget.config (often committed) only gets with
+       * `allowClearTextInWorkspace`.
+       */
+      input: { name: string; url: string; target: 'workspace' | 'user'; username?: string; password?: string; allowClearTextInWorkspace?: boolean }
       output: NugetState
     }
     'nuget.removeSource': { input: { name: string }; output: NugetState }

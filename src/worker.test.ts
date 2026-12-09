@@ -1,10 +1,11 @@
 // Runs src/worker.ts against the sample solution in samples/Demo with real dotnet.
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import type { DotnetState, EnvInfo, HttpFile, NugetSearchResult, NugetState, PublishRecord, RunInfo, Snapshot, TestState } from './protocol'
+import { gitTracked } from './features/agent'
 import { secretsFile } from './features/config'
 import { newProfileProperties } from './lib/publish'
 import * as main from './worker'
@@ -262,24 +263,24 @@ test('adds, disables, searches and removes a NuGet package source', async () => 
   const feed = await mkdtemp(path.join(tmpdir(), 'orcanet-feed-'))
   await writeFile(path.join(feed, 'Contoso.Widgets.1.2.0.nupkg'), '')
   await writeFile(path.join(feed, 'Contoso.Widgets.2.0.0-beta.1.nupkg'), '')
-  const find = (s: NugetState) => s.sources!.sources.find((x) => x.name === 'OrcaNet Test')
+  const find = (s: NugetState) => s.sources!.sources.find((x) => x.name === 'Orca Dot Net Test')
   try {
-    let state = (await worker.request('nuget.saveSource', { name: 'OrcaNet Test', url: feed, target: 'workspace' })) as NugetState
+    let state = (await worker.request('nuget.saveSource', { name: 'Orca Dot Net Test', url: feed, target: 'workspace' })) as NugetState
     assert.equal(find(state)?.scope, 'workspace')
     assert.equal(find(state)?.configPath, 'nuget.config')
     assert.equal(find(state)?.local, true)
     assert.ok(state.sources!.workspace?.exists)
-    const found = (await worker.request('nuget.search', { query: 'widgets', source: 'OrcaNet Test' })) as { results: NugetSearchResult[]; errors: string[] }
-    assert.deepEqual(found.results.map((r) => [r.id, r.version, r.sources]), [['Contoso.Widgets', '1.2.0', ['OrcaNet Test']]])
-    const pre = (await worker.request('nuget.search', { query: 'contoso', source: 'OrcaNet Test', prerelease: true })) as { results: NugetSearchResult[] }
+    const found = (await worker.request('nuget.search', { query: 'widgets', source: 'Orca Dot Net Test' })) as { results: NugetSearchResult[]; errors: string[] }
+    assert.deepEqual(found.results.map((r) => [r.id, r.version, r.sources]), [['Contoso.Widgets', '1.2.0', ['Orca Dot Net Test']]])
+    const pre = (await worker.request('nuget.search', { query: 'contoso', source: 'Orca Dot Net Test', prerelease: true })) as { results: NugetSearchResult[] }
     assert.equal(pre.results[0].version, '2.0.0-beta.1')
-    state = (await worker.request('nuget.enableSource', { name: 'OrcaNet Test', enabled: false })) as NugetState
+    state = (await worker.request('nuget.enableSource', { name: 'Orca Dot Net Test', enabled: false })) as NugetState
     assert.equal(find(state)?.enabled, false)
-    assert.match(await readFile(config, 'utf8'), /<disabledPackageSources>\s*<add key="OrcaNet Test" value="true" \/>/)
-    state = (await worker.request('nuget.enableSource', { name: 'OrcaNet Test', enabled: true })) as NugetState
+    assert.match(await readFile(config, 'utf8'), /<disabledPackageSources>\s*<add key="Orca Dot Net Test" value="true" \/>/)
+    state = (await worker.request('nuget.enableSource', { name: 'Orca Dot Net Test', enabled: true })) as NugetState
     assert.equal(find(state)?.enabled, true)
     await assert.rejects(worker.request('nuget.saveSource', { name: 'x', url: 'relative/path', target: 'workspace' }), /full path/)
-    state = (await worker.request('nuget.removeSource', { name: 'OrcaNet Test' })) as NugetState
+    state = (await worker.request('nuget.removeSource', { name: 'Orca Dot Net Test' })) as NugetState
     assert.equal(find(state), undefined)
   } finally {
     await rm(config, { force: true })
@@ -500,11 +501,25 @@ test('answers agent requests in .orcanet and keeps status.json current', async (
     }
   }
   try {
+    // Off by default: nothing is written into the worktree, and a request the repository ships is not run.
     await worker.request('ctx.refresh', { force: true })
+    assert.deepEqual(await worker.request('agent.bridge', {}), { allowed: false, enabled: false })
+    await mkdir(path.join(bridge, 'requests'), { recursive: true })
+    await writeFile(path.join(bridge, 'requests', 'planted.json'), JSON.stringify({ action: 'build' }), 'utf8')
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(await readJson(path.join(bridge, 'status.json'))(), undefined)
+    assert.deepEqual(await readdir(path.join(bridge, 'requests')), ['planted.json'])
+
+    // The person switches it on for this worktree: status.json appears, the planted request is still never run.
+    assert.deepEqual(await worker.request('agent.bridge', { enable: true }), { allowed: true, enabled: true })
     const status = await untilAsync(readJson(path.join(bridge, 'status.json')), 20000)
     assert.equal(path.resolve(status.workspace.root), path.resolve(sample))
     assert.match(await readFile(path.join(bridge, '.gitignore'), 'utf8'), /^\*$/m)
     assert.match(await readFile(path.join(bridge, 'README.md'), 'utf8'), /requests\//)
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(await readJson(path.join(bridge, 'results', 'planted.json'))(), undefined)
+    assert.deepEqual(await readdir(path.join(bridge, 'requests')), ['planted.json'])
+    await rm(path.join(bridge, 'requests', 'planted.json'), { force: true })
 
     await writeFile(path.join(bridge, 'requests', 'one.json'), JSON.stringify({ action: 'build', project: 'Demo.Core' }), 'utf8')
     await writeFile(path.join(bridge, 'requests', 'two.json'), JSON.stringify({ action: 'fly' }), 'utf8')
@@ -518,10 +533,25 @@ test('answers agent requests in .orcanet and keeps status.json current', async (
 
     const report = await worker.request('agent.run', { action: 'logs', project: 'nope' })
     assert.match(report.request!.message, /No project "nope"/)
+
+    // Switched off again: requests are no longer picked up.
+    assert.deepEqual(await worker.request('agent.bridge', { enable: false }), { allowed: true, enabled: false })
+    await writeFile(path.join(bridge, 'requests', 'three.json'), JSON.stringify({ action: 'status' }), 'utf8')
+    await new Promise((r) => setTimeout(r, 5000))
+    assert.equal(await readJson(path.join(bridge, 'results', 'three.json'))(), undefined)
   } finally {
     await worker.deactivate()
     await rm(bridge, { recursive: true, force: true })
   }
+})
+
+test('tells which files Git tracks, so requests shipped with a repository are never run', async () => {
+  const repo = fileURLToPath(new URL('..', import.meta.url))
+  const tracked = await gitTracked(repo, 'samples/Demo')
+  assert.ok(tracked, 'git answered')
+  assert.ok(tracked!.has('samples/demo/demo.slnx'))
+  assert.ok(!tracked!.has('samples/demo/.orcanet/requests/x.json'))
+  assert.deepEqual(await gitTracked(tmpdir(), '.orcanet'), new Set())
 })
 
 test('puts errors from a dotnet build an agent ran into the Error List', async () => {
@@ -647,7 +677,7 @@ test('creates, publishes, edits, imports and deletes publish profiles', async ()
 
     // A GitHub Actions workflow that publishes the same way.
     const workflow = await worker.request('publish.workflow', { file: renamed.profile.file })
-    assert.match(await readFile(workflow.file, 'utf8'), /dotnet publish \$\{\{ env\.PROJECT \}\}.* -r win-x64/)
+    assert.match(await readFile(workflow.file, 'utf8'), /dotnet publish \\"\$PROJECT\\".* -r win-x64/)
 
     // Import an Azure publish profile: three profiles, passwords in the secrets only.
     const xml = `<publishData><publishProfile profileName="demo - Web Deploy" publishMethod="MSDeploy" publishUrl="demo.scm.azurewebsites.net:443" msdeploySite="demo" userName="$demo" userPWD="azure-pw" destinationAppUrl="https://demo.azurewebsites.net" /><publishProfile profileName="demo - FTP" publishMethod="FTP" publishUrl="ftps://ftp.example.net/site/wwwroot" ftpPassiveMode="True" userName="demo\$demo" userPWD="azure-pw" /></publishData>`

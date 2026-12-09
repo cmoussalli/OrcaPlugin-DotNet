@@ -1,4 +1,4 @@
-// 16px icons in the spirit of Visual Studio's image catalog, drawn for OrcaNet.
+// 16px icons in the spirit of Visual Studio's image catalog, drawn for Orca Dot Net.
 // Colours come from CSS classes (see style.ts) so both themes get the right contrast:
 //   g green · r red · b blue · o orange · y yellow · p purple · n neutral (text) · m muted · w white
 import type { ProjectInfo } from '../protocol'

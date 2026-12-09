@@ -37,7 +37,7 @@ export interface FeatureHost {
   workspaceRoot(): Promise<string>
   project(id: string): ProjectInfo
   runOf(projectId: string): RunInfo | undefined
-  /** Every run OrcaNet started, in any worktree. */
+  /** Every run Orca Dot Net started, in any worktree. */
   runs(): RunInfo[]
   prefs(): Prefs
   setPrefs(patch: Partial<Prefs>): Promise<Prefs>
@@ -80,7 +80,7 @@ export const sameRoot = (a: string | null | undefined, b: string | null | undefi
 export const rootKey = (root: string): string => (isWindows ? root.toLowerCase() : root)
 
 /**
- * `<root>/.orcanet`, where OrcaNet keeps per-worktree files (agent status, traces and dumps). It
+ * `<root>/.orcanet`, where Orca Dot Net keeps per-worktree files (agent status, traces and dumps). It
  * holds a `.gitignore` of `*`, so nothing in it is ever committed.
  */
 export async function orcanetDir(root: string, ...sub: string[]): Promise<string> {
@@ -90,7 +90,7 @@ export async function orcanetDir(root: string, ...sub: string[]): Promise<string
   try {
     await stat(ignore)
   } catch {
-    await writeFile(ignore, '# Written by OrcaNet: keep this folder out of Git.\n*\n', 'utf8')
+    await writeFile(ignore, '# Written by Orca Dot Net: keep this folder out of Git.\n*\n', 'utf8')
   }
   return path.join(base, ...sub)
 }

@@ -1,4 +1,4 @@
-// OrcaNet's Visual Studio-style panel: standard toolbar, Solution Explorer, and the Error List,
+// Orca Dot Net's Visual Studio-style panel: standard toolbar, Solution Explorer, and the Error List,
 // Output and Processes tool windows plus the feature windows in tools/, over src/worker.ts.
 import { findLocation } from '../lib/logs'
 import {
@@ -1013,6 +1013,18 @@ function runChip(run: RunInfo | undefined): Child {
 
 async function openUrl(url: string): Promise<void> {
   const fixed = url.replace(/:\/\/(\+|\*|0\.0\.0\.0|\[::\])/, '://localhost')
+  // URLs come from repository files (launchSettings.json, .http files): only web pages are opened,
+  // never file:, javascript: or a custom protocol handler.
+  let protocol = ''
+  try {
+    protocol = new URL(fixed).protocol
+  } catch {
+    // Not a URL at all.
+  }
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    showBanner(`Not opening ${fixed.slice(0, 120)}: only http and https links are opened.`, 'warning')
+    return
+  }
   try {
     await frame().shell?.openExternal(fixed)
   } catch (error) {
@@ -1798,7 +1810,7 @@ function processesWindow(): Child[] {
 
   const orphanTable =
     S.orphans === null
-      ? h('div', { class: 'empty' }, 'Scan to find dotnet processes OrcaNet did not start, such as a stuck dotnet.exe holding a port.')
+      ? h('div', { class: 'empty' }, 'Scan to find dotnet processes Orca Dot Net did not start, such as a stuck dotnet.exe holding a port.')
       : S.orphans.length
         ? h(
             'table',
@@ -1831,7 +1843,7 @@ function processesWindow(): Child[] {
         : h('div', { class: 'empty' }, ic('check'), ' No stray .NET processes.')
 
   const section = (label: string) => h('div', { class: 'section' }, label, h('span', { class: 'rule' }))
-  return [bar, h('div', { class: 'body', dataset: { scroll: 'processes' } }, section('Started by OrcaNet'), runTable, section('Other .NET processes'), orphanTable)]
+  return [bar, h('div', { class: 'body', dataset: { scroll: 'processes' } }, section('Started by Orca Dot Net'), runTable, section('Other .NET processes'), orphanTable)]
 }
 
 // ------------------------------------------------------------------ status bar

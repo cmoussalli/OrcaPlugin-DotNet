@@ -13,16 +13,34 @@ const F = {
   pick: '',
   step: '',
   agentBusy: null as string | null,
-  agentMessage: null as { ok: boolean; text: string } | null
+  agentMessage: null as { ok: boolean; text: string } | null,
+  bridge: null as BridgeState | null
 }
+
+type BridgeState = { allowed: boolean; enabled: boolean }
 
 async function load(): Promise<void> {
   F.loading = true
   ctx.redraw()
-  const [s, r] = await Promise.all([ctx.call<WorktreesState>('worktrees.get', {}, 30000), ctx.tryCall<AgentReport>('agent.report', {}, 30000)])
+  const [s, r, b] = await Promise.all([
+    ctx.call<WorktreesState>('worktrees.get', {}, 30000),
+    ctx.tryCall<AgentReport>('agent.report', {}, 30000),
+    ctx.tryCall<BridgeState>('agent.bridge', {}, 30000)
+  ])
   F.loading = false
   if (s) F.state = s
   if (r.ok) F.report = r.value
+  if (b.ok) F.bridge = b.value
+  ctx.redraw()
+}
+
+/** The person's explicit opt-in (or opt-out) for the agent bridge in the focused worktree. */
+async function setBridge(enable: boolean): Promise<void> {
+  const b = await ctx.tryCall<BridgeState>('agent.bridge', { enable }, 30000)
+  if (b.ok) {
+    F.bridge = b.value
+    ctx.flash(enable ? 'Agent bridge on for this worktree.' : 'Agent bridge off for this worktree.', enable ? 'check' : 'info')
+  } else ctx.flash(b.error, 'warning', 8000)
   ctx.redraw()
 }
 
@@ -98,6 +116,7 @@ export const worktreesTool: ToolModule = {
     F.state = null
     F.report = null
     F.agentMessage = null
+    F.bridge = null
   },
   render() {
     const s = F.state
@@ -179,21 +198,33 @@ export const worktreesTool: ToolModule = {
         h(
           'div',
           { class: 'note' },
-          'Agents in a worktree read ',
+          'With the agent bridge on, agents in this worktree read ',
           h('code', null, '.orcanet/status.json'),
-          ' (runs, build errors, test failures) and ask OrcaNet to build, test, start or stop by writing ',
+          ' (runs, build errors, test failures) and ask Orca Dot Net to build, test, start or stop by writing ',
           h('code', null, '.orcanet/requests/<name>.json'),
           '; the answer lands in ',
           h('code', null, '.orcanet/results/'),
-          '. The folder ignores itself in Git. Turn it off in Settings → Plugins → OrcaNet.'
+          '. Building and testing runs the repository\'s own MSBuild code, so switch it on only for repositories you trust. ',
+          'Requests that Git tracks, or that were there before you switched it on, are never run. It is off until you switch it on, per worktree.'
+        ),
+        h(
+          'div',
+          { class: 'form-row' },
+          checkbox(
+            'Agent bridge in this worktree',
+            !!F.bridge?.enabled,
+            (v) => setBridge(v),
+            'Keep .orcanet/status.json up to date here and run the build, test and run requests agents write to .orcanet/requests/'
+          ),
+          F.bridge && !F.bridge.allowed ? h('span', { class: 'note' }, 'Switching it on also turns on "Agent bridge" in Settings → Plugins → Orca Dot Net.') : null
         ),
         h(
           'div',
           { class: 'form-row' },
           tb('flask', 'Build the solution, then run the tests, as an agent request would', () => agentRun('build-test'), { label: 'Build & Test', disabled: !!F.agentBusy || !!ctx.snap()?.job }),
           tb('send', 'Type a summary of the failing build, tests and crashed runs into the agent', sendReport, { label: 'Send failures to agent' }),
-          root ? tb('go-to', 'Open .orcanet/status.json', () => ctx.openFile(`${root}${root.includes('\\') ? '\\' : '/'}.orcanet${root.includes('\\') ? '\\' : '/'}status.json`), { label: 'status.json' }) : null,
-          root ? tb('info', 'Open the agent instructions', () => ctx.openFile(`${root}${root.includes('\\') ? '\\' : '/'}.orcanet${root.includes('\\') ? '\\' : '/'}README.md`), { label: 'README' }) : null
+          root && F.bridge?.enabled ? tb('go-to', 'Open .orcanet/status.json', () => ctx.openFile(`${root}${root.includes('\\') ? '\\' : '/'}.orcanet${root.includes('\\') ? '\\' : '/'}status.json`), { label: 'status.json' }) : null,
+          root && F.bridge?.enabled ? tb('info', 'Open the agent instructions', () => ctx.openFile(`${root}${root.includes('\\') ? '\\' : '/'}.orcanet${root.includes('\\') ? '\\' : '/'}README.md`), { label: 'README' }) : null
         ),
         F.agentBusy ? h('div', { class: 'busy' }, h('span', { class: 'bar' }), F.agentBusy) : null,
         F.agentMessage ? h('div', { class: `note ${F.agentMessage.ok ? '' : 'err'}` }, ic(F.agentMessage.ok ? 'check' : 'error'), ' ', F.agentMessage.text) : null,

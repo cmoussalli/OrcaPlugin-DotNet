@@ -3,6 +3,9 @@ import { assert, test } from 'orca/testing'
 import { parseProjectXml, parseTargetFrameworks } from './discovery.ts'
 import { parseLine } from './logs.ts'
 import {
+  isAdbSerial,
+  isAndroidPackage,
+  isAppleUdid,
   isNetworkSerial,
   mauiFrameworks,
   mauiRunArgs,
@@ -220,4 +223,23 @@ test('encodes QR codes with valid structure', () => {
     assert.deepEqual(a, b)
   }
   assert.throws(() => qrEncode('z'.repeat(300)))
+})
+
+test('accepts only plain adb serials, package names and simulator UDIDs', () => {
+  for (const ok of ['emulator-5554', 'R5CT1234ABC', '192.168.1.20:5555', '[fe80::1]:5555', 'adb-R5CT123-AbCdEf._adb-tls-connect._tcp'])
+    assert.ok(isAdbSerial(ok), ok)
+  for (const bad of ['', '-s', '--help', 'a b', 'x;reboot', 'x&calc', 'x$(id)', 'x`id`', 'x"y', "x'y", 'x|y', 'x\ny', 'x%PATH%', 'a'.repeat(200)])
+    assert.ok(!isAdbSerial(bad), JSON.stringify(bad))
+  for (const ok of ['com.companyname.app', 'com.example.My_App2', 'a.b']) assert.ok(isAndroidPackage(ok), ok)
+  for (const bad of ['app', 'com.example.app;reboot', 'com.example.app $(id)', '1com.app', 'com..app', 'com.app.', '.com.app', 'com.app\nreboot', 'com.ex-ample.app'])
+    assert.ok(!isAndroidPackage(bad), JSON.stringify(bad))
+  assert.ok(isAppleUdid('8E5D1A3C-2B4F-4C6D-9E8F-0A1B2C3D4E5F'))
+  assert.ok(!isAppleUdid('x;rm -rf'))
+  assert.throws(() => mauiRunArgs({ projectFile: 'A.csproj', tfm: 'net9.0-android', platform: 'android', configuration: 'Debug', androidSerial: 'x;reboot' }))
+  assert.throws(() => mauiRunArgs({ projectFile: 'A.csproj', tfm: 'net9.0-ios', platform: 'ios', configuration: 'Debug', appleUdid: 'a b' }))
+})
+
+test('makes pairing secrets from a cryptographic source', () => {
+  const seen = new Set(Array.from({ length: 20 }, () => pairingSecrets().password))
+  assert.equal(seen.size, 20)
 })

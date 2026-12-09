@@ -102,10 +102,12 @@ export function openInDefaultBrowser(url: string): void {
 export function run(
   file: string,
   args: string[],
-  timeout = 15000
+  timeout = 15000,
+  env?: Record<string, string>
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(file, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout, encoding: 'utf8' }, (error, stdout, stderr) => {
+    const options = { windowsHide: true, maxBuffer: 16 * 1024 * 1024, timeout, encoding: 'utf8' as const, ...(env ? { env: { ...process.env, ...env } } : {}) }
+    execFile(file, args, options, (error, stdout, stderr) => {
       const code = error ? (typeof error.code === 'number' ? error.code : 1) : 0
       resolve({ code, stdout: stdout ?? '', stderr: stderr ?? (error?.message ?? '') })
     })
@@ -132,17 +134,23 @@ export async function killTree(pid: number, force = true): Promise<boolean> {
   }
 }
 
+/** Lists dotnet.exe and every process whose executable is under one of `$env:ORCANET_ROOTS` (a JSON array). */
+export const LIST_PROCESSES_SCRIPT =
+  "$roots = @(); if ($env:ORCANET_ROOTS) { $roots = @(ConvertFrom-Json $env:ORCANET_ROOTS) }; " +
+  "Get-CimInstance Win32_Process | Where-Object { $p = $_; ($p.Name -eq 'dotnet.exe') -or ($p.ExecutablePath -and " +
+  "@($roots | Where-Object { $p.ExecutablePath.StartsWith([string]$_, [StringComparison]::OrdinalIgnoreCase) }).Count) } | " +
+  'Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress'
+
 const BUILD_SERVER = /MSBuild\.dll|VBCSCompiler|rzc\.dll|Razor\.Tools|--nodeReuse|\/nodemode:|-nodemode:/i
 
 /** dotnet processes, plus any process whose executable lives under one of `roots`. */
 export async function listDotnetProcesses(roots: string[]): Promise<OsProcess[]> {
   if (isWindows) {
-    const filters = roots.map((r) => `$_.ExecutablePath -like '${r.replace(/'/g, "''")}*'`).join(' -or ')
-    const where = `$_.Name -eq 'dotnet.exe'${filters ? ` -or ${filters}` : ''}`
-    const script =
-      `Get-CimInstance Win32_Process | Where-Object { ${where} } | ` +
-      `Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress`
-    const result = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], 30000)
+    // The script is static: the roots travel as JSON in an environment variable, never inside the
+    // script text, so no path (quotes of any kind, `$`, backticks) can change what PowerShell runs.
+    const result = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', LIST_PROCESSES_SCRIPT], 30000, {
+      ORCANET_ROOTS: JSON.stringify(roots)
+    })
     if (!result.stdout.trim()) return []
     let rows: unknown
     try {
@@ -201,13 +209,40 @@ export async function pidsOnPort(port: number): Promise<number[]> {
   return [...pids]
 }
 
-/** Quote an argument for display (and for typing into a terminal). */
-export function quoteArg(arg: string): string {
-  if (/^[\w@%+=:,./\\-]+$/.test(arg)) return arg
-  return isWindows ? `"${arg.replace(/"/g, '\\"')}"` : `'${arg.replace(/'/g, `'\\''`)}'`
+/**
+ * Characters that are literal inside "double quotes" in both cmd.exe and PowerShell. Anything else
+ * (`"`, `%VAR%`, `$(...)`, backticks, `^`, `&`, `|`, `<`, `>`, `!`, PowerShell's Unicode quotes,
+ * newlines) could end the quoted word or expand in one of them.
+ */
+const WINDOWS_TERMINAL_SAFE = /^[^"%`$^&|<>!\r\n\0\u2018\u2019\u201A\u201B\u201C\u201D\u201E]*$/
+
+/** True when `arg` can be typed into a terminal (cmd.exe, PowerShell or a POSIX shell) as one literal word. */
+export function isTerminalSafe(arg: string, windows = isWindows): boolean {
+  if (/[\r\n\0]/.test(arg)) return false
+  return windows ? WINDOWS_TERMINAL_SAFE.test(arg) : true
 }
 
-export const commandLine = (args: string[], file = 'dotnet'): string => [file, ...args].map(quoteArg).join(' ')
+/** Quote an argument for display (the Output window's echo, tooltips). Use `terminalCommand` for terminals. */
+export function quoteArg(arg: string, windows = isWindows): string {
+  if (/^[\w@+=:,./\\-]+$/.test(arg)) return arg
+  return windows ? `"${arg.replace(/"/g, '\\"')}"` : `'${arg.replace(/'/g, `'\\''`)}'`
+}
+
+/** A command line for display. */
+export const commandLine = (args: string[], file = 'dotnet'): string => [file, ...args].map((a) => quoteArg(a)).join(' ')
+
+/**
+ * A command line typed into a terminal (`terminal.create`). Arguments can come from repository files
+ * (launchSettings.json profile names and URLs, project paths). On Windows no quoting is safe in both
+ * cmd.exe and PowerShell, so an argument a shell could read as more than one literal word makes this
+ * throw instead of producing a command that could run something else. POSIX single quotes are safe.
+ */
+export function terminalCommand(args: string[], file = 'dotnet', windows = isWindows): string {
+  for (const a of [file, ...args]) {
+    if (!isTerminalSafe(a, windows)) throw new Error(`Refusing to type ${JSON.stringify(a.slice(0, 80))} into a terminal: it contains characters a shell would interpret.`)
+  }
+  return [file, ...args].map((a) => quoteArg(a, windows)).join(' ')
+}
 
 /** Every process below `pid`, from a process list (children before grandchildren). */
 export function descendants(all: OsProcess[], pid: number): OsProcess[] {

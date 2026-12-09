@@ -1,4 +1,4 @@
-// OrcaNet's worker: discovers .NET projects in the focused workspace, runs and stops them,
+// Orca Dot Net's worker: discovers .NET projects in the focused workspace, runs and stops them,
 // builds, and streams their logs to the panel. It owns every dotnet process it starts.
 //
 // Orca keeps this worker running while the plugin is enabled because the manifest declares a
@@ -52,7 +52,8 @@ import {
   openInDefaultBrowser,
   pidsOnPort,
   spawnDotnet,
-  spawnTool
+  spawnTool,
+  terminalCommand
 } from './lib/proc.ts'
 
 export const DEFAULT_PREFS: Prefs = {
@@ -128,8 +129,23 @@ type ActiveBuild = { record: BuildRecord; child: ChildProcess; cancelled: boolea
 
 const normalizeId = (p: string): string => (isWindows ? p.toLowerCase() : p)
 
-/** Wraps text as a bracketed paste, so agent TUIs take a multi-line message as one input. */
-const bracketedPaste = (text: string): string => `\x1b[200~${text}\x1b[201~`
+/**
+ * Wraps text as a bracketed paste, so agent TUIs take a multi-line message as one input. Escape
+ * sequences in the text (build or test output can hold any) are removed first: an embedded
+ * `ESC[201~` would end the paste early and let the rest act as typed input, Enter included.
+ */
+export const bracketedPaste = (text: string): string => `\x1b[200~${stripControl(text)}\x1b[201~`
+
+/** Removes ANSI/VT escape sequences and control characters other than tab and newline. */
+export function stripControl(text: string): string {
+  return text
+    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '') // CSI, including ESC[200~ / ESC[201~
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)?/g, '') // OSC
+    .replace(/\x1b[PX^_][^\x1b]*(\x1b\\)?/g, '') // DCS, SOS, PM, APC
+    .replace(/\x1b./g, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f\x9b]/g, '')
+}
 
 export class Controller {
   private seq = 0
@@ -362,7 +378,7 @@ export class Controller {
       workspaces.find((w) => w.name === context.displayName)
     if (!ws) return { problem: `Could not find the folder of workspace "${context.displayName}".` }
     if (ws.hostId && ws.hostId !== 'local')
-      return { problem: `"${ws.name}" runs on ${ws.hostId}. OrcaNet runs dotnet on this machine only.` }
+      return { problem: `"${ws.name}" runs on ${ws.hostId}. Orca Dot Net runs dotnet on this machine only.` }
     return { root: ws.path, id: ws.id, name: ws.name }
   }
 
@@ -531,17 +547,17 @@ export class Controller {
     const crashed = runs.filter((r) => r.status === 'crashed')
     const lastBuild = this.builds[0]
     let item: { text: string; tone: 'neutral' | 'accent' | 'success' | 'warning' | 'danger'; icon: 'hammer' | 'play' | 'error' | 'warning' | 'blocks' }
-    if (this.activeBuild) item = { text: `.NET: ${this.activeBuild.record.action}…`, tone: 'accent', icon: 'hammer' }
-    else if (this.job) item = { text: `.NET: ${this.job.label}…`, tone: 'accent', icon: 'hammer' }
-    else if (crashed.length) item = { text: `.NET: ${crashed.length} crashed`, tone: 'danger', icon: 'error' }
-    else if (live.length) item = { text: `.NET: ${live.length} running`, tone: 'success', icon: 'play' }
+    if (this.activeBuild) item = { text: `Orca Dot Net: ${this.activeBuild.record.action}…`, tone: 'accent', icon: 'hammer' }
+    else if (this.job) item = { text: `Orca Dot Net: ${this.job.label}…`, tone: 'accent', icon: 'hammer' }
+    else if (crashed.length) item = { text: `Orca Dot Net: ${crashed.length} crashed`, tone: 'danger', icon: 'error' }
+    else if (live.length) item = { text: `Orca Dot Net: ${live.length} running`, tone: 'success', icon: 'play' }
     else if (lastBuild?.status === 'failed')
-      item = { text: `.NET: build failed (${lastBuild.errors})`, tone: 'warning', icon: 'warning' }
-    else item = { text: '.NET', tone: 'neutral', icon: 'blocks' }
+      item = { text: `Orca Dot Net: build failed (${lastBuild.errors})`, tone: 'warning', icon: 'warning' }
+    else item = { text: 'Orca Dot Net', tone: 'neutral', icon: 'blocks' }
     const tooltip =
       [...live.map((r) => `${r.projectName}${r.worktree && r.worktree !== this.discovery?.workspaceName ? ` [${r.worktree}]` : ''}: ${r.status}${r.pid ? ` (pid ${r.pid})` : ''}${r.portOffset ? ` ports +${r.portOffset}` : ''}`),
         ...crashed.map((r) => `${r.projectName}: crashed (exit ${r.exitCode ?? '?'})`)].join('\n') ||
-      'OrcaNet: no .NET projects running'
+      'Orca Dot Net: no .NET projects running'
     const key = JSON.stringify([item, tooltip])
     if (key === this.lastStatusBar) return
     this.lastStatusBar = key
@@ -564,7 +580,7 @@ export class Controller {
 
   /**
    * The dotnet run (or watch) command. With a port offset (a worktree that is not the main checkout)
-   * the launch profile is applied by OrcaNet instead of dotnet: its variables and URLs, with every
+   * the launch profile is applied by Orca Dot Net instead of dotnet: its variables and URLs, with every
    * local port shifted, go into the environment, so Aspire's dashboard and OTLP ports move too.
    */
   private runArgs(project: ProjectInfo, profile: string | null, watch: boolean, offset: number): { args: string[]; env?: Record<string, string> } {
@@ -615,7 +631,7 @@ export class Controller {
     buffer.add(`── ${new Date().toLocaleTimeString()} ${command}`, 'sys')
     if (offset && env) buffer.add(`── worktree ports +${offset}: ${env.ASPNETCORE_URLS ?? 'launch profile URLs shifted'}`, 'sys')
 
-    // OrcaNet opens the browser itself: keep dotnet watch (launchBrowser) from opening a second one.
+    // Orca Dot Net opens the browser itself: keep dotnet watch (launchBrowser) from opening a second one.
     const spawnEnv = watch && browserSetting ? { ...env, DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER: '1' } : env
     const launchUrl = project.launchProfiles.find((p) => p.name === profile)?.launchUrl
     const child = spawnDotnet(args, path.dirname(project.id), spawnEnv)
@@ -966,7 +982,7 @@ export class Controller {
     if (project.kind === 'maui') {
       // The picked framework and device; an emulator that is not running is left to adb.
       const plan = await this.maui.plan(project, this.prefs.configuration, () => undefined, false)
-      return this.orca.host.call('terminal.create', { workspaceId, title: `${project.name} (${plan.target})`, command: commandLine(plan.args) })
+      return this.orca.host.call('terminal.create', { workspaceId, title: `${project.name} (${plan.target})`, command: this.terminalLine(plan.args) })
     }
     const profile = this.chooseProfile(project, requestedProfile)
     const watch = requestedWatch ?? this.prefs.watchByProject[project.relPath] ?? false
@@ -975,8 +991,17 @@ export class Controller {
     const args = this.runArgs(project, profile, watch, 0).args
     const url = project.launchProfiles.find((p) => p.name === profile)?.applicationUrl
     if (offset && url) args.push('--', '--urls', shiftUrls(url, offset))
-    const command = commandLine(args)
+    const command = this.terminalLine(args)
     return this.orca.host.call('terminal.create', { workspaceId, title: `${project.name}${watch ? ' (watch)' : ''}`, command })
+  }
+
+  /** A dotnet command line for `terminal.create`; repository values a shell could interpret are refused. */
+  private terminalLine(args: string[]): string {
+    try {
+      return terminalCommand(args)
+    } catch (error) {
+      fail('invalid_params', `${(error as Error).message} Rename it in launchSettings.json or the project, or use Run instead.`)
+    }
   }
 
   private currentProjectsByRel(relPaths: string[]): ProjectInfo[] {
@@ -1316,7 +1341,7 @@ export class Controller {
 
   async killPid(pid: number): Promise<{ ok: boolean; message: string }> {
     if (!Number.isInteger(pid) || pid <= 0) fail('invalid_params', 'Not a process id.')
-    if (pid === process.pid) fail('invalid_params', 'That is the OrcaNet worker itself.')
+    if (pid === process.pid) fail('invalid_params', 'That is the Orca Dot Net worker itself.')
     const ok = await killTree(pid, true)
     return { ok, message: ok ? `Stopped process ${pid}.` : `Could not stop process ${pid}.` }
   }
@@ -1334,7 +1359,7 @@ export class Controller {
 
   statusSummary(): string {
     const runs = [...this.runs.values()].map((r) => r.info)
-    if (!runs.length && !this.activeBuild) return 'OrcaNet: no .NET projects are running.'
+    if (!runs.length && !this.activeBuild) return 'Orca Dot Net: no .NET projects are running.'
     const lines = runs.map((r) => `${r.projectName}: ${r.status}${r.pid ? ` (pid ${r.pid})` : ''}${r.urls.length ? ` ${r.urls.join(' ')}` : ''}`)
     if (this.activeBuild) lines.unshift(`Building ${this.activeBuild.record.targetName}…`)
     return lines.join('\n')
@@ -1584,7 +1609,7 @@ export default function activate(host: OrcaWorkerApi): void {
   h.handle('worktrees.start', async ({ workspaceId, relPath }) => {
     const ws = await c.worktrees.workspace(workspaceId)
     if (!ws) fail('invalid_params', 'Unknown worktree. Refresh the Worktrees window.')
-    if (ws.hostId && ws.hostId !== 'local') fail('unavailable', `${ws.name} runs on ${ws.hostId}. OrcaNet runs dotnet on this machine only.`)
+    if (ws.hostId && ws.hostId !== 'local') fail('unavailable', `${ws.name} runs on ${ws.hostId}. Orca Dot Net runs dotnet on this machine only.`)
     const d = await c.discoverRoot(ws.path)
     const project = d.projects.find((p) => p.relPath === relPath)
     if (!project) fail('invalid_params', `${ws.name} has no project ${relPath}.`)
@@ -1606,6 +1631,13 @@ export default function activate(host: OrcaWorkerApi): void {
     const snap = await c.refresh()
     if (!snap.discovery) fail('unavailable', snap.problem ?? 'Open a workspace first.')
     return c.agent.run(snap.discovery.root, action, project ?? null, filter ?? null)
+  })
+  h.handle('agent.bridge', async ({ enable }) => {
+    await ready
+    const snap = await c.refresh()
+    if (!snap.discovery) fail('unavailable', snap.problem ?? 'Open a workspace first.')
+    if (typeof enable === 'boolean') return c.agent.setBridge(snap.discovery.root, enable)
+    return c.agent.bridgeState(snap.discovery.root)
   })
   h.handle('agent.sendReport', async () => {
     await ready
@@ -1641,8 +1673,8 @@ export default function activate(host: OrcaWorkerApi): void {
     // Wait for the run so the command answers with its result.
     while (c.tests.get().run?.id === record.id && !signal.aborted) await new Promise((r) => setTimeout(r, 500))
     const done = c.tests.get().history.find((h) => h.id === record.id)
-    if (!done) return 'Tests are still running. Open the OrcaNet panel to follow them.'
-    if (done.status === 'error') return `The test run failed: ${done.error ?? 'see the Tests output in the OrcaNet panel'}`
+    if (!done) return 'Tests are still running. Open the Orca Dot Net panel to follow them.'
+    if (done.status === 'error') return `The test run failed: ${done.error ?? 'see the Tests output in the Orca Dot Net panel'}`
     const failed = c.tests.get().tests.filter((t) => t.outcome === 'failed').map((t) => `  ✗ ${t.fullName}`)
     return [`${done.passed} passed, ${done.failed} failed, ${done.skipped} skipped.`, ...failed.slice(0, 20)].join('\n')
   })
@@ -1654,7 +1686,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const { profiles, history } = await c.publish.get(true)
     const last = history.find((r) => profiles.some((p) => p.file.toLowerCase() === r.file.toLowerCase()))
     const file = last?.file ?? (profiles.length === 1 ? profiles[0].file : null)
-    if (!file) return profiles.length ? 'Pick a profile in the Publish window of the OrcaNet panel first.' : 'No publish profiles yet. Create one in the Publish window of the OrcaNet panel.'
+    if (!file) return profiles.length ? 'Pick a profile in the Publish window of the Orca Dot Net panel first.' : 'No publish profiles yet. Create one in the Publish window of the Orca Dot Net panel.'
     let record
     try {
       record = await c.publish.run(file)
@@ -1662,7 +1694,7 @@ export default function activate(host: OrcaWorkerApi): void {
       return (error as Error).message
     }
     const done = await c.publish.wait(record.id, signal)
-    if (!done) return `Publishing ${record.projectName} (${record.profileName}). Open the OrcaNet panel to follow it.`
+    if (!done) return `Publishing ${record.projectName} (${record.profileName}). Open the Orca Dot Net panel to follow it.`
     if (done.status === 'succeeded') return `Published ${done.projectName} with ${done.profileName}${done.location ? ` to ${done.location}` : ''}.`
     return done.status === 'cancelled' ? 'The publish was cancelled.' : `Publishing ${done.projectName} failed: ${done.error ?? 'see the Publish output'}`
   })
@@ -1672,7 +1704,7 @@ export default function activate(host: OrcaWorkerApi): void {
     const target = snapshot.discovery?.solutions[0]?.id ?? snapshot.discovery?.projects[0]?.id
     if (!target) return snapshot.problem ?? 'No solution or project to build.'
     const record = await c.build(target, 'build')
-    return `Building ${record.targetName}. Open the OrcaNet panel for errors.`
+    return `Building ${record.targetName}. Open the Orca Dot Net panel for errors.`
   })
   // Answers with the structured report an agent hook needs: build errors and test failures.
   orca.commands.register('dotnet.buildTest', async (args) => {

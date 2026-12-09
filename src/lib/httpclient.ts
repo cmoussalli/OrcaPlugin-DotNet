@@ -79,7 +79,7 @@ export function sendHttp(options: {
 
   const outHeaders: Record<string, string> = {}
   for (const [k, v] of headers) outHeaders[k] = v
-  if (!Object.keys(outHeaders).some((k) => k.toLowerCase() === 'user-agent')) outHeaders['User-Agent'] = 'OrcaNet'
+  if (!Object.keys(outHeaders).some((k) => k.toLowerCase() === 'user-agent')) outHeaders['User-Agent'] = 'OrcaDotNet'
   const payload = body ? Buffer.from(body, 'utf8') : null
   if (payload && !Object.keys(outHeaders).some((k) => k.toLowerCase() === 'content-length'))
     outHeaders['Content-Length'] = String(payload.length)
