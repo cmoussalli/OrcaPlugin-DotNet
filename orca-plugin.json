@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "dotnet",
   "name": ".Net",
-  "version": "0.5.0",
+  "version": "0.6.1",
   "description": ".NET DevStack for Orca: discover, run and build .NET projects with an error list and live logs; endpoints and .http requests, a Test Explorer with coverage, NuGet, EF Core migrations, SDKs and user secrets; dotnet new scaffolding and references, Docker and Aspire, live counters, traces and dumps; per-worktree ports and an agent bridge; Visual Studio publish profiles (folder, FTP, IIS Web Deploy, packages, container registries, Azure); .NET MAUI platforms (Android, Windows, iOS, Mac Catalyst) with Android device and emulator selection, logcat, and wireless ADB pairing by QR code or pairing code.",
   "author": {
     "name": "Caesar Moussalli"
