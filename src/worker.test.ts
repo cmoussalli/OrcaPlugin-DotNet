@@ -1,12 +1,14 @@
 // Runs src/worker.ts against the sample solution in samples/Demo with real dotnet.
+import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import type { DotnetState, EnvInfo, HttpFile, NugetSearchResult, NugetState, PublishRecord, RunInfo, Snapshot, TestState } from './protocol'
+import type { DotnetApp, DotnetState, EnvInfo, HttpFile, NugetSearchResult, NugetState, PublishRecord, RunInfo, Snapshot, TestState } from './protocol'
 import { gitTracked } from './features/agent'
 import { secretsFile } from './features/config'
+import { killTree, withUserFolders } from './lib/proc'
 import { newProfileProperties } from './lib/publish'
 import * as main from './worker'
 
@@ -188,6 +190,48 @@ test('runs a web API until it listens, then stops the whole tree and frees its p
   const free = await worker.request('port.free', { port: 5096 })
   assert.deepEqual(free.pids, [])
   await worker.deactivate()
+})
+
+test('lists every running instance with its ports, and Stop All Instances ends copies started elsewhere too', async () => {
+  const worker = await mountWorker(main, { host: host() })
+  const snap = (await worker.request('ctx.refresh', {})) as Snapshot
+  const api = snap.discovery!.projects.find((p) => p.name === 'Demo.Api')!
+  const lastRun = () =>
+    (worker.posts.filter((p) => p.event === 'dotnet.state').at(-1)?.payload as DotnetState | undefined)?.runs.find((r) => r.projectId === api.id)
+  // One instance started by Orca Dot Net (it builds the project)…
+  await worker.request('run.start', { projectId: api.id, profile: 'http' })
+  await until(() => (lastRun()?.status === 'running' && lastRun()!.urls.length ? lastRun() : undefined))
+  // …and one started outside it, the way a terminal would, on another port.
+  const outside = spawn('dotnet', ['run', '--no-build', '--no-launch-profile', '--project', api.id, '--urls', 'http://localhost:5097'], {
+    env: withUserFolders(process.env),
+    windowsHide: true,
+    stdio: 'ignore'
+  })
+  try {
+    for (let end = Date.now() + 60000; !(await fetch('http://localhost:5097/weatherforecast').then((r) => r.ok, () => false)); ) {
+      if (Date.now() > end) throw new Error('the outside copy never answered on 5097')
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    const { apps } = (await worker.request('apps.list', {})) as { apps: DotnetApp[] }
+    const mine = apps.filter((a) => a.projectId === api.id && a.kind === 'app')
+    const ours = mine.find((a) => a.ports.includes(5096))
+    const theirs = mine.find((a) => a.ports.includes(5097))
+    assert.ok(ours, `the run we started listens on 5096: ${JSON.stringify(mine)}`)
+    assert.equal(ours!.runProjectId, api.id)
+    assert.ok(theirs, 'the copy started elsewhere listens on 5097')
+    assert.equal(theirs!.runProjectId, null)
+
+    const result = (await worker.request('apps.stopInstances', { projectIds: [api.id] })) as { stopped: number; message: string }
+    assert.equal(result.stopped, 2, result.message)
+    await until(() => (lastRun()?.status === 'stopped' ? lastRun() : undefined), 20000)
+    await assert.rejects(fetch('http://localhost:5096/weatherforecast'))
+    await assert.rejects(fetch('http://localhost:5097/weatherforecast'))
+    const again = (await worker.request('apps.stopInstances', { projectIds: [api.id] })) as { stopped: number; message: string }
+    assert.equal(again.stopped, 0)
+  } finally {
+    if (outside.pid) await killTree(outside.pid, true)
+    await worker.deactivate()
+  }
 })
 
 // ------------------------------------------------------------------ features 5–9

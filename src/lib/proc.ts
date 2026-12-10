@@ -1,7 +1,9 @@
 // OS process helpers: start dotnet, stop a process tree, list processes and port owners.
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, readlinkSync } from 'node:fs'
 import { homedir } from 'node:os'
 import type { OsProcess } from '../protocol.ts'
+import { parseLsof, parseNetstat, type RawProcess } from './apps.ts'
 
 export const isWindows = process.platform === 'win32'
 
@@ -207,6 +209,91 @@ export async function pidsOnPort(port: number): Promise<number[]> {
     for (const line of result.stdout.split('\n')) if (/^\d+$/.test(line.trim())) pids.add(Number(line.trim()))
   }
   return [...pids]
+}
+
+/** Every listening TCP port on the machine, by pid. */
+export async function listeningPorts(): Promise<Map<number, number[]>> {
+  if (isWindows) {
+    const [v4, v6] = await Promise.all([run('netstat', ['-ano', '-p', 'tcp']), run('netstat', ['-ano', '-p', 'tcpv6'])])
+    return parseNetstat(`${v4.stdout}\n${v6.stdout}`)
+  }
+  const result = await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pn'])
+  return parseLsof(result.stdout)
+}
+
+/**
+ * Lists .NET processes on Windows: dotnet.exe, every apphost (an .exe with a `.runtimeconfig.json`
+ * or `.deps.json` beside it) and every process whose executable is under one of
+ * `$env:ORCANET_ROOTS` (a JSON array). Like LIST_PROCESSES_SCRIPT, it holds no paths.
+ */
+export const LIST_APPS_SCRIPT = [
+  "$roots = @(); if ($env:ORCANET_ROOTS) { $roots = @(ConvertFrom-Json $env:ORCANET_ROOTS) }",
+  'Get-CimInstance Win32_Process | ForEach-Object {',
+  ' $p = $_; $exe = [string]$p.ExecutablePath; $keep = ($p.Name -eq \'dotnet.exe\')',
+  ' if (-not $keep -and $exe) {',
+  '  $base = $exe.Substring(0, $exe.Length - [IO.Path]::GetExtension($exe).Length)',
+  "  $keep = [IO.File]::Exists($base + '.runtimeconfig.json') -or [IO.File]::Exists($base + '.deps.json')",
+  '  if (-not $keep) { $keep = @($roots | Where-Object { $exe.StartsWith([string]$_, [StringComparison]::OrdinalIgnoreCase) }).Count -gt 0 }',
+  ' }',
+  ' if ($keep) {',
+  '  $t = $null; if ($p.CreationDate) { $t = ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds() }',
+  '  [pscustomobject]@{ ProcessId = $p.ProcessId; ParentProcessId = $p.ParentProcessId; Name = $p.Name; ExecutablePath = $exe; CommandLine = $p.CommandLine; WorkingSetSize = [long]$p.WorkingSetSize; Started = $t }',
+  ' }',
+  '} | ConvertTo-Json -Compress'
+].join('\n')
+
+/** .NET processes with their executable, memory and start time (see LIST_APPS_SCRIPT). */
+export async function listRunningDotnet(roots: string[]): Promise<RawProcess[]> {
+  if (isWindows) {
+    const result = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', LIST_APPS_SCRIPT], 45000, {
+      ORCANET_ROOTS: JSON.stringify(roots)
+    })
+    if (!result.stdout.trim()) return []
+    let rows: unknown
+    try {
+      rows = JSON.parse(result.stdout)
+    } catch {
+      return []
+    }
+    const list = (Array.isArray(rows) ? rows : [rows]) as {
+      ProcessId: number
+      ParentProcessId: number
+      Name: string
+      ExecutablePath: string | null
+      CommandLine: string | null
+      WorkingSetSize: number | null
+      Started: number | null
+    }[]
+    return list.map((r) => ({
+      pid: r.ProcessId,
+      ppid: r.ParentProcessId,
+      name: r.Name,
+      exe: r.ExecutablePath ?? '',
+      commandLine: r.CommandLine ?? '',
+      memory: typeof r.WorkingSetSize === 'number' && r.WorkingSetSize > 0 ? r.WorkingSetSize : null,
+      startedAt: typeof r.Started === 'number' ? r.Started : null
+    }))
+  }
+  const result = await run('ps', ['-eo', 'pid=,ppid=,rss=,comm=,args='])
+  const out: RawProcess[] = []
+  for (const line of result.stdout.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/.exec(line)
+    if (!m) continue
+    const [, pid, ppid, rss, comm, args] = m
+    let exe = ''
+    try {
+      exe = readlinkSync(`/proc/${pid}/exe`)
+    } catch {
+      exe = args.split(/\s+/)[0] ?? ''
+    }
+    const name = (exe || comm).split('/').pop() ?? comm
+    const isDotnet = name === 'dotnet' || /(^|\/)dotnet\s/.test(args)
+    const apphost = !!exe && exe.startsWith('/') && (existsSync(`${exe}.runtimeconfig.json`) || existsSync(`${exe}.deps.json`))
+    const underRoot = roots.some((r) => exe.startsWith(r) || args.startsWith(r))
+    if (!isDotnet && !apphost && !underRoot) continue
+    out.push({ pid: Number(pid), ppid: Number(ppid), name, exe, commandLine: args, memory: Number(rss) * 1024 || null, startedAt: null })
+  }
+  return out
 }
 
 /**

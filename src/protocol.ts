@@ -241,6 +241,36 @@ export type OsProcess = {
   buildServer: boolean
 }
 
+/**
+ * What a running .NET process is: an app (an apphost .exe or `dotnet App.dll`), the `dotnet run` /
+ * `dotnet watch` launcher above one, another SDK command (build, test, restore…), or a build server.
+ */
+export type DotnetAppKind = 'app' | 'launcher' | 'sdk' | 'build-server'
+
+/** A running .NET process with the TCP ports it listens on (the Running Apps window). */
+export type DotnetApp = {
+  pid: number
+  ppid: number
+  name: string
+  /** The executable's full path, when the OS tells (it does not for some elevated processes). */
+  exe: string
+  commandLine: string
+  kind: DotnetAppKind
+  /** TCP ports it listens on, ascending. */
+  ports: number[]
+  /** Working set in bytes, when known. */
+  memory: number | null
+  /** Start time (ms since the epoch), when known. */
+  startedAt: number | null
+  /** The workspace project it belongs to (by its executable or command line), if any. */
+  projectId: string | null
+  projectName: string | null
+  /** The worktree folder of that project. */
+  root: string | null
+  /** The project whose run Orca Dot Net started this process for (it or one of its parents). */
+  runProjectId: string | null
+}
+
 /** Logs for the build output; run logs use the project id as their source. */
 export const BUILD_SOURCE = 'build'
 /** Output of test runs, package commands and EF Core commands. */
@@ -1026,6 +1056,14 @@ declare module 'orca' {
     'proc.list': { input: Record<string, never>; output: { processes: OsProcess[] } }
     'proc.kill': { input: { pid: number }; output: { ok: boolean; message: string } }
     'port.free': { input: { port: number }; output: { pids: number[]; message: string } }
+    /** Every running .NET process on the machine with its listening ports, matched to projects. */
+    'apps.list': { input: Record<string, never>; output: { apps: DotnetApp[] } }
+    /**
+     * Stops every running instance of the given projects (default: every project of the focused
+     * workspace): runs Orca Dot Net started, and copies started elsewhere (a terminal, an IDE, a
+     * stuck process), with the `dotnet run` / `dotnet watch` above them.
+     */
+    'apps.stopInstances': { input: { projectIds?: string[] }; output: { stopped: number; message: string } }
 
     // 5. URLs and endpoints
     /** Candidate links of a running project (Swagger, Scalar, OpenAPI, health, dashboard), probed. */

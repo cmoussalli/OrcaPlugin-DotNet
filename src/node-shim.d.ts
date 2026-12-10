@@ -46,6 +46,11 @@ declare module 'node:child_process' {
   ): ChildProcess
 }
 
+declare module 'node:fs' {
+  export function existsSync(path: string): boolean
+  export function readlinkSync(path: string): string
+}
+
 declare module 'node:fs/promises' {
   export interface Dirent {
     name: string

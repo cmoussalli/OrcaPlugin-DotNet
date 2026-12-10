@@ -25,6 +25,7 @@ If you know Visual Studio, you already know this panel: the toolbar, Solution Ex
 - [Solution Explorer and toolbar](#solution-explorer-and-toolbar)
 - [Error List and Output](#error-list-and-output)
 - [Processes](#processes)
+- [Running Apps](#running-apps)
 - [Endpoints and .http requests](#endpoints-and-http-requests)
 - [Test Explorer](#test-explorer)
 - [NuGet Package Manager](#nuget-package-manager)
@@ -38,6 +39,7 @@ If you know Visual Studio, you already know this panel: the toolbar, Solution Ex
 - [Worktrees and AI agents](#worktrees-and-ai-agents)
 - [Permissions: what Orca Dot Net accesses](#permissions-what-orca-dot-net-accesses)
 - [Install](#install)
+- [Changelog](#changelog)
 
 ---
 
@@ -47,7 +49,8 @@ Open any folder with a `.sln`, `.slnx` or project file and your solution appears
 
 - **Every project at a glance:** C#, F# and VB projects with their kind (Web API, Blazor, MAUI, Worker, Aspire, Test, Library…) and target frameworks. Solution folders, *Solution Items*, your *GitHub Workflows* and the rest of the workspace are all there.
 - **Start what you need:** the green ▶ starts the startup project. Pick another project, a launch profile, *Multiple Startup Projects*, or a saved group of projects (API + frontend + worker in one click).
-- **Hot Reload** (`dotnet watch`), **Run in Terminal**, **Stop All** and **Restart** right on the toolbar; Debug/Release and a target runtime apply to every run and build.
+- **Hot Reload** (`dotnet watch`), **Run in Terminal**, **Stop**, **Stop All** and **Restart** right on the toolbar; Debug/Release and a target runtime apply to every run and build.
+- **Stop All** ends every running instance of the workspace's apps, including copies started outside Orca Dot Net (a terminal, another IDE, a stuck process), with the `dotnet run` or `dotnet watch` above them. Right-click a project and choose **Stop all App Instances** to do the same for one project.
 - **Live status:** running projects show a chip with their port; click it to open the app. Web and Blazor apps open in your browser as soon as they're listening, and an Aspire AppHost opens its dashboard.
 - **Favorites and startup projects** carry over to every worktree of the repository.
 - **Keyboard-first:** F5 start, Shift+F5 stop, Ctrl+Shift+F5 restart, Ctrl+Shift+B build, Ctrl+; search.
@@ -65,6 +68,10 @@ The **Output** window streams a live log for every run, colour-coded by level, a
 Everything you started, in every worktree. **Scan** finds stray `dotnet` processes, and **Free port** stops whatever is holding a port, like that stuck `dotnet.exe` on 5001.
 
 ![The Processes window](docs/screenshots/processes.png)
+
+## Running Apps
+
+Every .NET app running on the machine, with the **TCP ports it listens on**, the project it belongs to (from any worktree), who started it, its memory and when it started. Click a port to open it, **Stop** any one app, or stop every instance of its project. Filter by name, pid or port, keep to this workspace, and show SDK commands and build servers when you want them.
 
 ## Endpoints and .http requests
 
@@ -229,6 +236,14 @@ In Orca **Settings → Plugins → Orca Dot Net**:
 - Links open in your default browser, not Orca's.
 - iOS and Mac Catalyst need a Mac (simulators only); Windows apps need Windows.
 - Publishing to Azure needs the Azure CLI, signed in (except imported Zip Deploy profiles).
+
+## Changelog
+
+### 0.7.1
+
+- **Stop All** on the toolbar: stops every running instance of the workspace's apps, including copies started outside Orca Dot Net (a terminal, another IDE, a stuck process), together with the `dotnet run` or `dotnet watch` that launched them. The existing toolbar button that stops only the projects Orca Dot Net started is now called **Stop** (still Shift+F5).
+- **Stop all App Instances** in a project's right-click menu in the Solution Explorer: stops every running instance of that project, wherever it was started. The solution's right-click menu has **Stop All App Instances** for the whole workspace.
+- **Running Apps** window: lists every running .NET app with the ports it listens on, with a **Stop** button on each app and a button to stop every instance of its project.
 
 ## Development
 

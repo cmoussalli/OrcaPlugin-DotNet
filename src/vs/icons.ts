@@ -21,6 +21,8 @@ const P: Record<string, string> = {
   'play-outline':
     '<path d="M4.5 2.9v10.2L12.6 8z" fill="none" stroke-width="1.3" stroke-linejoin="round" class="gs"/>',
   stop: '<rect x="3" y="3" width="10" height="10" rx="1" class="r"/>',
+  'stop-all':
+    '<rect x="1.5" y="1.5" width="8.5" height="8.5" rx="1" class="r" opacity=".5"/><rect x="5.5" y="5.5" width="9" height="9" rx="1" class="r"/>',
   restart:
     '<path d="M13 8a5 5 0 1 1-1.46-3.54" fill="none" stroke-width="1.6" stroke-linecap="round" class="bs"/><path d="M13.6 1.8v4.1H9.5z" class="b"/>',
   build:

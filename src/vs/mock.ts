@@ -1,7 +1,7 @@
 // A stand-in for Orca's frame API with sample data, used only when the panel is opened in a
 // plain browser (design previews). Orca always provides the real `orca` global.
 import { apiLogs, failedBuild, ids, runningApi, sampleSnapshot } from '../fixtures'
-import type { AgentReport, ContainersState, MauiState, ProjectInfo, DiagState, EfState, EnvInfo, HttpFile, LogLine, NugetState, PublishState, Snapshot, TestCase, TestState, WorktreesState } from '../protocol'
+import type { AgentReport, ContainersState, DotnetApp, MauiState, ProjectInfo, DiagState, EfState, EnvInfo, HttpFile, LogLine, NugetState, PublishState, Snapshot, TestCase, TestState, WorktreesState } from '../protocol'
 
 /** Sample answers for the Endpoints, Tests, NuGet, EF Core and Environment windows. */
 function featureSamples(now: number): Record<string, (input: Record<string, unknown>) => unknown> {
@@ -439,7 +439,23 @@ export function installMock(): void {
         { pid: 18244, ppid: 1, name: 'dotnet.exe', commandLine: '"C:\\Program Files\\dotnet\\dotnet.exe" exec C:\\src\\Old\\bin\\Debug\\net9.0\\Old.dll', buildServer: false },
         { pid: 9120, ppid: 1, name: 'dotnet.exe', commandLine: '"C:\\Program Files\\dotnet\\dotnet.exe" MSBuild.dll /nodemode:1 /nodeReuse:true', buildServer: true }
       ]
-    })
+    }),
+    'apps.list': () => {
+      const now = Date.now()
+      const app = (a: Partial<DotnetApp> & Pick<DotnetApp, 'pid' | 'name'>): DotnetApp => ({
+        ppid: 1, exe: '', commandLine: a.name, kind: 'app', ports: [], memory: null, startedAt: null, projectId: null, projectName: null, root: null, runProjectId: null, ...a
+      })
+      return {
+        apps: [
+          app({ pid: 30432, ppid: 4242, name: 'Demo.Api.exe', exe: `${ids.root}\\src\\Demo.Api\\bin\\Debug\\net9.0\\Demo.Api.exe`, ports: [5096, 7096], memory: 96 * 1048576, startedAt: now - 40000, projectId: ids.api, projectName: 'Demo.Api', root: ids.root, runProjectId: ids.api }),
+          app({ pid: 21876, ppid: 20112, name: 'Demo.Api.exe', exe: `${ids.root}-feature\\src\\Demo.Api\\bin\\Debug\\net9.0\\Demo.Api.exe`, ports: [5106], memory: 88 * 1048576, startedAt: now - 3600000, projectId: `${ids.root}-feature\\src\\Demo.Api\\Demo.Api.csproj`, projectName: 'Demo.Api', root: `${ids.root}-feature` }),
+          app({ pid: 18244, name: 'dotnet.exe', commandLine: '"C:\\Program Files\\dotnet\\dotnet.exe" exec C:\\src\\Old\\bin\\Debug\\net9.0\\Old.dll', ports: [5001], memory: 61 * 1048576, startedAt: now - 86400000 * 2 }),
+          app({ pid: 4242, ppid: 1, name: 'dotnet.exe', kind: 'launcher', commandLine: `dotnet run --project ${ids.api} --launch-profile http`, memory: 74 * 1048576, startedAt: now - 52000, projectId: ids.api, projectName: 'Demo.Api', root: ids.root, runProjectId: ids.api }),
+          app({ pid: 9120, name: 'dotnet.exe', kind: 'build-server', commandLine: '"C:\\Program Files\\dotnet\\dotnet.exe" MSBuild.dll /nodemode:1 /nodeReuse:true', memory: 140 * 1048576, startedAt: now - 7200000 })
+        ]
+      }
+    },
+    'apps.stopInstances': () => ({ stopped: 2, message: 'Stopped 2 instances of Demo.Api (1 started here, 1 started elsewhere).' })
   }
   const orca = {
     api: { major: 1, minor: 10 },

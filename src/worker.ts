@@ -15,6 +15,7 @@ import {
   type BuildRecord,
   type Diagnostic,
   type Discovery,
+  type DotnetApp,
   type FileEntry,
   type DotnetState,
   type LogLine,
@@ -39,6 +40,7 @@ import { Publish } from './features/publish.ts'
 import { Scaffold } from './features/scaffold.ts'
 import { Tests } from './features/tests.ts'
 import { Worktrees } from './features/worktrees.ts'
+import { annotateApps, instanceRoots } from './lib/apps.ts'
 import { discover } from './lib/discovery.ts'
 import { shiftEnv, shiftUrls, splitArgs } from './lib/ports.ts'
 import { findLocation, LineSplitter, LogBuffer } from './lib/logs.ts'
@@ -49,6 +51,8 @@ import {
   isWindows,
   killTree,
   listDotnetProcesses,
+  listeningPorts,
+  listRunningDotnet,
   openInDefaultBrowser,
   pidsOnPort,
   spawnDotnet,
@@ -1357,6 +1361,51 @@ export class Controller {
     return { pids, message: `Stopped ${pids.map((p) => `pid ${p}`).join(', ')} on port ${port}.` }
   }
 
+  /** Every running .NET process with its listening ports, matched to the known projects and runs. */
+  async runningApps(): Promise<DotnetApp[]> {
+    const known = [...this.projects.values()]
+    const roots = [...new Set(known.map((p) => path.resolve(p.root)))]
+    const [raw, ports] = await Promise.all([listRunningDotnet(roots), listeningPorts()])
+    const runs = [...this.runs.values()].filter((r) => r.child && r.info.pid).map((r) => ({ pid: r.info.pid!, projectId: r.info.projectId }))
+    return annotateApps(
+      raw.filter((p) => p.pid !== process.pid),
+      ports,
+      known.map((k) => ({ id: k.project.id, name: k.project.name, root: k.root })),
+      runs,
+      isWindows
+    )
+  }
+
+  /**
+   * Stops every running instance of the projects (default: the focused workspace's): the runs we
+   * started, then any other copy found by its executable or command line, with the `dotnet run` /
+   * `dotnet watch` above it so it does not come back.
+   */
+  async stopInstances(projectIds?: string[]): Promise<{ stopped: number; message: string }> {
+    if (!projectIds) {
+      await this.refresh()
+      projectIds = this.discovery?.projects.map((p) => p.id) ?? []
+    }
+    const wanted = new Set(projectIds.map(normalizeId))
+    if (!wanted.size) return { stopped: 0, message: 'No .NET projects in this workspace.' }
+    const names = projectIds.map((id) => this.projects.get(id)?.project.name).filter((n): n is string => !!n)
+    const label = names.length === 1 ? names[0] : 'this workspace\'s projects'
+    const ours = [...this.runs.values()].filter((r) => (r.child || r.following) && wanted.has(normalizeId(r.info.projectId)))
+    await Promise.all(ours.map((r) => this.stop(r.info.projectId)))
+    // What is left was started elsewhere (or survived its run). Never our build or tools.
+    const exclude = new Set<number>([process.pid])
+    if (this.activeBuild?.child.pid) exclude.add(this.activeBuild.child.pid)
+    for (const child of this.tools) if (child.pid) exclude.add(child.pid)
+    const pids = instanceRoots(await this.runningApps(), wanted, isWindows, exclude)
+    const killed = (await Promise.all(pids.map((pid) => killTree(pid, true)))).filter(Boolean).length
+    const stopped = ours.length + killed
+    const message = !stopped
+      ? `No running instances of ${label}.`
+      : `Stopped ${stopped} instance${stopped === 1 ? '' : 's'} of ${label}` +
+        (killed && ours.length ? ` (${ours.length} started here, ${killed} started elsewhere).` : killed ? ' started outside Orca Dot Net.' : '.')
+    return { stopped, message }
+  }
+
   statusSummary(): string {
     const runs = [...this.runs.values()].map((r) => r.info)
     if (!runs.length && !this.activeBuild) return 'Orca Dot Net: no .NET projects are running.'
@@ -1448,6 +1497,14 @@ export default function activate(host: OrcaWorkerApi): void {
   h.handle('proc.list', async () => ({ processes: await c.orphanProcesses() }))
   h.handle('proc.kill', async ({ pid }) => c.killPid(pid))
   h.handle('port.free', async ({ port }) => c.freePort(port))
+  h.handle('apps.list', async () => {
+    await ready
+    return { apps: await c.runningApps() }
+  })
+  h.handle('apps.stopInstances', async ({ projectIds }) => {
+    await ready
+    return c.stopInstances(projectIds)
+  })
 
   // 5. URLs and endpoints
   h.handle('endpoints.probe', async ({ projectId }) => ({ links: await c.endpoints.probe(projectId) }))
