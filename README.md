@@ -241,13 +241,16 @@ In Orca **Settings → Plugins → Orca Dot Net**:
 
 ## Changelog
 
+### 0.7.2
+
+- **Open in File Explorer** in the Solution Explorer's right-click menu for every file, folder, project and solution.
+- **Open folder** on every publish profile, not just Folder profiles: it opens the profile's target folder, or the local publish output for profiles that upload (also under **More**).
+
 ### 0.7.1
 
 - **Stop All** on the toolbar: stops every running instance of the workspace's apps, including copies started outside Orca Dot Net (a terminal, another IDE, a stuck process), together with the `dotnet run` or `dotnet watch` that launched them. The existing toolbar button that stops only the projects Orca Dot Net started is now called **Stop** (still Shift+F5).
 - **Stop all App Instances** in a project's right-click menu in the Solution Explorer: stops every running instance of that project, wherever it was started. The solution's right-click menu has **Stop All App Instances** for the whole workspace.
 - **Running Apps** window: lists every running .NET app with the ports it listens on, with a **Stop** button on each app and a button to stop every instance of its project.
-- **Open in File Explorer** in the Solution Explorer's right-click menu for every file, folder, project and solution.
-- **Open folder** on every publish profile, not just Folder profiles: it opens the profile's target folder, or the local publish output for profiles that upload (also under **More**).
 
 ## Development
 
