@@ -3,7 +3,7 @@
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { assert, test } from 'orca/testing'
-import { isWindows, withUserFolders } from './proc.ts'
+import { isTerminalSafe, isWindows, LIST_PROCESSES_SCRIPT, listDotnetProcesses, terminalCommand, withUserFolders } from './proc.ts'
 
 /** process.env without the variables Orca's worker environment lacks. */
 function trimmedEnv(): Record<string, string | undefined> {
@@ -42,4 +42,28 @@ test('dotnet restore works from a worker environment without user folders', asyn
   assert.notEqual(broken.code, 0, 'the trimmed environment reproduces the failure')
   const fixed = await run(withUserFolders(trimmedEnv()))
   assert.equal(fixed.code, 0, fixed.out)
+})
+
+test('refuses terminal arguments a Windows shell would interpret', () => {
+  const plain = ['run', '--project', 'C:\\src\\My App\\Api.csproj', '--launch-profile', 'https', '--', '--urls', 'http://localhost:5010;https://localhost:5011']
+  assert.equal(
+    terminalCommand(plain, 'dotnet', true),
+    'dotnet run --project "C:\\src\\My App\\Api.csproj" --launch-profile https -- --urls "http://localhost:5010;https://localhost:5011"'
+  )
+  for (const bad of ['x" & calc & "', 'a%PATH%b', '$(calc)', 'a`b', 'a^b', 'a|b', 'a>b', 'a!b', 'a\nb', 'a\u2019; calc; \u2019', 'a\u201Cb'])
+    assert.throws(() => terminalCommand(['run', '--launch-profile', bad], 'dotnet', true))
+  // POSIX single quotes are literal, but a line break would still end the command.
+  assert.equal(terminalCommand(['run', "it's $(id)"], 'dotnet', false), "dotnet run 'it'\\''s $(id)'")
+  assert.throws(() => terminalCommand(['run', 'a\nb'], 'dotnet', false))
+  assert.ok(isTerminalSafe('plain', true))
+})
+
+test('keeps the process-listing PowerShell script free of paths', async () => {
+  assert.ok(!/-like/.test(LIST_PROCESSES_SCRIPT), 'roots are not pasted into a -like pattern')
+  assert.match(LIST_PROCESSES_SCRIPT, /\$env:ORCANET_ROOTS/)
+  if (isWindows) {
+    // A root with PowerShell's Unicode quotes and a subexpression must not break the script.
+    const list = await listDotnetProcesses([`C:\nowhere\u2019; Start-Process calc; \u2019$(exit 1)`])
+    assert.ok(Array.isArray(list))
+  }
 })

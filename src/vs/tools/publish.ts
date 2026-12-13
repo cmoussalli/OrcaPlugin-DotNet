@@ -458,7 +458,7 @@ function setAzureApp(target: PublishTarget, t: { subscription: string | null; re
   set('ResourceId', t.name || t.resourceGroup ? resourceIdOf(containerapp ? 'containerapp' : 'site', t) : '')
   if (!containerapp) set('PublishUrl', t.name ? `https://${t.name}${t.slot ? `-${t.slot}` : ''}.scm.azurewebsites.net/` : '')
   const site = host ? `https://${host}` : !containerapp && t.name ? `https://${t.name}${t.slot ? `-${t.slot}` : ''}.azurewebsites.net` : ''
-  // A site URL typed in by hand stays; one OrcaNet filled in follows the app.
+  // A site URL typed in by hand stays; one Orca Dot Net filled in follows the app.
   const current = val('SiteUrlToLaunchAfterPublish')
   if (site && (host || !current || /\.azurewebsites\.net\/?$/i.test(current))) set('SiteUrlToLaunchAfterPublish', site)
 }
@@ -614,7 +614,7 @@ function targetFields(d: Draft, project: ProjectInfo): ([string, Child] | null)[
     case 'azure-containerapp':
       return [...azureFields(d), ...registryFields(d, project), ...siteRows(d)]
     default:
-      return [['Method', h('span', { class: 'mono' }, val('WebPublishMethod') || '(none)')], ['', hint('OrcaNet runs dotnet publish with this profile as it is.')]]
+      return [['Method', h('span', { class: 'mono' }, val('WebPublishMethod') || '(none)')], ['', hint('Orca Dot Net runs dotnet publish with this profile as it is.')]]
   }
 }
 
@@ -895,7 +895,7 @@ function importForm(project: ProjectInfo): Child[] {
       { class: 'note' },
       'In the Azure portal, open the app and choose ',
       h('b', null, 'Download publish profile'),
-      '. OrcaNet makes a Web Deploy, an FTP and a Zip Deploy profile from it and keeps the passwords in Orca\'s encrypted secrets.'
+      '. Orca Dot Net makes a Web Deploy, an FTP and a Zip Deploy profile from it and keeps the passwords in Orca\'s encrypted secrets.'
     ),
     fieldsGrid([
       [

@@ -90,7 +90,7 @@ test('keeps CRLF line ends and writes a new file in Visual Studio layout', () =>
   assert.deepEqual(parsePubxml(fresh), { PublishDir: 'out\\', _TargetId: 'Folder' })
 })
 
-test('recognizes the targets of profiles Visual Studio and OrcaNet write', () => {
+test('recognizes the targets of profiles Visual Studio and Orca Dot Net write', () => {
   assert.equal(publishTarget({ WebPublishMethod: 'MSDeploy', MSDeployServiceURL: 'x' }), 'webdeploy')
   assert.equal(publishTarget({ WebPublishMethod: 'Package' }), 'package')
   assert.equal(publishTarget({ WebPublishMethod: 'FTP' }), 'ftp')
@@ -217,10 +217,10 @@ test('writes a GitHub Actions workflow for each kind of target', () => {
   assert.match(folder, /actions\/upload-artifact@v4/)
   const app = githubWorkflow({ ...base, target: 'azure-webapp', properties: { ResourceId: '/subscriptions/s/resourceGroups/rg/providers/Microsoft.Web/sites/demo/slots/qa' } })
   assert.match(app, /azure\/webapps-deploy@v3/)
-  assert.match(app, /app-name: demo\n {10}slot-name: qa/)
+  assert.match(app, /app-name: "demo"\n {10}slot-name: "qa"/)
   const image = githubWorkflow({ ...base, target: 'container', properties: { ContainerRegistry: 'ghcr.io', ContainerRepository: 'me/api', ContainerImageTags: 'latest;1.0' } })
   assert.match(image, /docker\/login-action@v3/)
-  assert.match(image, /-t:PublishContainer "-p:ContainerRegistry=ghcr\.io" "-p:ContainerRepository=me\/api" "-p:ContainerImageTags=latest;1\.0"/)
+  assert.match(image, /-t:PublishContainer '-p:ContainerRegistry=ghcr\.io' '-p:ContainerRepository=me\/api' '-p:ContainerImageTags=latest;1\.0'/)
   assert.ok(!/^\s+- name: Publish$/m.test(image), 'container workflows publish the image only')
   assert.equal(dotnetVersionOf('net10.0-windows'), '10.0.x')
   assert.equal(dotnetVersionOf('netcoreapp3.1'), '3.1.x')
@@ -243,4 +243,32 @@ test('zips files that unzip to the same bytes, names and permissions', () => {
   for (let i = 0; i < entries.length; i++) assert.deepEqual([...back[i].data], [...entries[i].data], entries[i].name)
   assert.equal(back[2].mode, 0o755)
   assert.equal(back[0].mode, 0o644)
+})
+
+test('refuses curl config values with line breaks and FTP hosts with odd characters', () => {
+  const o = { base: 'ftp://h/', files: [{ local: 'C:\a.txt', rel: 'a.txt' }], password: 'pw', tls: false, passive: true }
+  assert.throws(() => curlFtpConfig({ ...o, user: 'me\nurl = "ftp://evil/"' }))
+  assert.throws(() => curlFtpConfig({ ...o, user: 'me', password: 'p\rw' }))
+  assert.throws(() => curlFtpConfig({ ...o, user: 'me\0' }))
+  assert.throws(() => curlFtpConfig({ ...o, user: 'me', files: [{ local: 'C:\a\n.txt', rel: 'a.txt' }] }))
+  assert.equal(ftpTarget('ftp://h"ost/'), null)
+  assert.equal(ftpTarget('ftp://user:pw@host/'), null)
+  assert.equal(ftpTarget('ftp://[fe80::1]:21/site')?.base, 'ftp://[fe80::1]:21/site/')
+})
+
+test('quotes profile values in generated workflows', () => {
+  const evil = 'x"\n  evil: ${{ secrets.TOKEN }}\'; curl evil #'
+  const yaml = githubWorkflow({
+    profileName: evil,
+    profileRel: 'p.pubxml',
+    projectName: 'Api',
+    projectRel: `src/${evil}.csproj`,
+    tfm: 'net8.0',
+    target: 'azure-containerapp',
+    properties: { RuntimeIdentifier: "linux-x64'; id; '", ResourceId: `/subscriptions/s/resourceGroups/${evil}/providers/Microsoft.App/containerApps/${evil}`, ContainerRegistry: 'my.azurecr.io' }
+  })
+  assert.ok(!yaml.includes('${{ secrets.TOKEN'), 'no expression from the profile survives')
+  assert.ok(!/^\s+evil:/m.test(yaml), 'no YAML key injected')
+  assert.ok(!yaml.includes('env.PROJECT'), 'run steps read the project from the environment')
+  for (const line of yaml.split('\n').filter((l) => /^\s+run: /.test(l))) assert.match(line, /^\s+run: ".*"$/)
 })

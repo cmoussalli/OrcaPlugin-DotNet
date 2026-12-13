@@ -1,10 +1,12 @@
-# .Net for Orca
+# Orca Dot Net: unofficial .NET tools for Orca
 
-**Visual Studio's .NET workflow, inside Orca.** Run, build, test, follow logs, manage packages, migrate databases and publish your .NET solutions without leaving the editor, and let your AI agents do the same.
+**A Visual Studio-style .NET workflow, inside Orca.** Run, build, test, follow logs, manage packages, migrate databases and publish your .NET solutions without leaving the editor, and let your AI agents do the same.
+
+> **Unofficial community plugin.** Orca Dot Net is an independent project. It is not affiliated with, sponsored by or endorsed by Microsoft or the .NET Foundation. ".NET", "Visual Studio", "Azure" and related names are trademarks of Microsoft Corporation and are used here only to describe what the plugin works with.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/overview-light.png">
-  <img alt="The .Net panel: toolbar, Solution Explorer, Error List and the tool window tabs" src="docs/screenshots/overview-dark.png">
+  <img alt="The Orca Dot Net panel: toolbar, Solution Explorer, Error List and the tool window tabs" src="docs/screenshots/overview-dark.png">
 </picture>
 
 If you know Visual Studio, you already know this panel: the toolbar, Solution Explorer, Error List, Output window and keyboard shortcuts work the way you expect.
@@ -23,6 +25,7 @@ If you know Visual Studio, you already know this panel: the toolbar, Solution Ex
 - [Solution Explorer and toolbar](#solution-explorer-and-toolbar)
 - [Error List and Output](#error-list-and-output)
 - [Processes](#processes)
+- [Running Apps](#running-apps)
 - [Endpoints and .http requests](#endpoints-and-http-requests)
 - [Test Explorer](#test-explorer)
 - [NuGet Package Manager](#nuget-package-manager)
@@ -34,7 +37,9 @@ If you know Visual Studio, you already know this panel: the toolbar, Solution Ex
 - [Diagnostics: live counters, traces and dumps](#diagnostics-live-counters-traces-and-dumps)
 - [MAUI, Android devices and wireless ADB](#maui-android-devices-and-wireless-adb)
 - [Worktrees and AI agents](#worktrees-and-ai-agents)
+- [Permissions: what Orca Dot Net accesses](#permissions-what-orca-dot-net-accesses)
 - [Install](#install)
+- [Changelog](#changelog)
 
 ---
 
@@ -44,7 +49,8 @@ Open any folder with a `.sln`, `.slnx` or project file and your solution appears
 
 - **Every project at a glance:** C#, F# and VB projects with their kind (Web API, Blazor, MAUI, Worker, Aspire, Test, Library…) and target frameworks. Solution folders, *Solution Items*, your *GitHub Workflows* and the rest of the workspace are all there.
 - **Start what you need:** the green ▶ starts the startup project. Pick another project, a launch profile, *Multiple Startup Projects*, or a saved group of projects (API + frontend + worker in one click).
-- **Hot Reload** (`dotnet watch`), **Run in Terminal**, **Stop All** and **Restart** right on the toolbar; Debug/Release and a target runtime apply to every run and build.
+- **Hot Reload** (`dotnet watch`), **Run in Terminal**, **Stop**, **Stop All** and **Restart** right on the toolbar; Debug/Release and a target runtime apply to every run and build.
+- **Stop All** ends every running instance of the workspace's apps, including copies started outside Orca Dot Net (a terminal, another IDE, a stuck process), with the `dotnet run` or `dotnet watch` above them. Right-click a project and choose **Stop all App Instances** to do the same for one project.
 - **Live status:** running projects show a chip with their port; click it to open the app. Web and Blazor apps open in your browser as soon as they're listening, and an Aspire AppHost opens its dashboard.
 - **Favorites and startup projects** carry over to every worktree of the repository.
 - **Keyboard-first:** F5 start, Shift+F5 stop, Ctrl+Shift+F5 restart, Ctrl+Shift+B build, Ctrl+; search.
@@ -62,6 +68,10 @@ The **Output** window streams a live log for every run, colour-coded by level, a
 Everything you started, in every worktree. **Scan** finds stray `dotnet` processes, and **Free port** stops whatever is holding a port, like that stuck `dotnet.exe` on 5001.
 
 ![The Processes window](docs/screenshots/processes.png)
+
+## Running Apps
+
+Every .NET app running on the machine, with the **TCP ports it listens on**, the project it belongs to (from any worktree), who started it, its memory and when it started. Click a port to open it, **Stop** any one app, or stop every instance of its project. Filter by name, pid or port, keep to this workspace, and show SDK commands and build servers when you want them.
 
 ## Endpoints and .http requests
 
@@ -154,11 +164,45 @@ When your startup project is a .NET MAUI app, the toolbar gets a **platform** pi
 
 - **Own ports per worktree:** each worktree of your repository runs on its own ports (+10, +20…), so `main` and two feature branches can all run at once without clashing. Aspire dashboards move too.
 - **Run here:** start a project in another worktree without switching to it.
-- **Agents that build and test:** in every worktree, `.orcanet/status.json` tells your AI agent what's running, what failed to build and which tests fail. Agents can ask the panel to build, test, start or stop projects by dropping a small request file. Results come back as structured JSON.
+- **Agents that build and test (opt-in):** switch on the **agent bridge** for a worktree in the Worktrees window. Then `.orcanet/status.json` tells your AI agent what's running, what failed to build and which tests fail, and agents can ask the panel to build, test, start or stop projects by dropping a small request file in `.orcanet/requests/`. Results come back as structured JSON. The bridge is **off by default**, is switched on per worktree, and never runs a request file that Git tracks or that was already there when you switched it on. Building runs the repository's own MSBuild code, so only switch it on for repositories you trust.
 - **Send failures to agent** (or turn on *Send crashes to the agent*) types the failing build, tests or crash straight into the agent's terminal.
 - When an agent runs `dotnet build` or `dotnet test` in its own terminal, the errors still show up in your Error List.
 
 ![Worktrees with their port offsets, and the agent bridge](docs/screenshots/worktrees.png)
+
+---
+
+## Permissions: what Orca Dot Net accesses
+
+Orca Dot Net runs as a trusted worker on your machine, with the Orca capabilities listed in `orca-plugin.json` (own storage, settings and secrets; workspace read and write; sending text to terminals; reading agent tool events; notifications). Beyond the workspace itself, here is everything it reads, writes, runs or contacts:
+
+**Programs it starts** (only `execFile`/`spawn` with argument lists, never through a shell): `dotnet` and the .NET global tools you install from the panel (`dotnet-ef`, `dotnet-counters`, `dotnet-trace`, `dotnet-dump`, `dotnet-gcdump`); `docker`; `git` (to read worktrees and to check which `.orcanet/requests` files Git tracks); `adb` and the Android `emulator`, `xcrun` (MAUI); `curl` (FTP publish); `msdeploy` (IIS Web Deploy); the Azure CLI `az`; `powershell.exe` on Windows; your system's URL/file opener (`explorer`, `open`, `xdg-open`).
+
+**Files outside the workspace**
+- **NuGet configuration:** reads the workspace's and its parent folders' `nuget.config`, your user config (`%APPDATA%\NuGet\NuGet.Config` or `~/.nuget/NuGet/NuGet.Config`) and the machine-wide configs, to list package sources. When you browse a private feed on Windows, stored feed passwords are decrypted with Windows DPAPI through `powershell.exe` (the encrypted value is passed in an environment variable, never on the command line). Credentials are only used for the feed URL defined by the same config file that holds them (a workspace config can't borrow your user feed's password), only over HTTPS (plain HTTP only to `localhost`), and only to that feed's own host. When you save feed credentials, the password never goes on a command line: Windows stores it encrypted (DPAPI); on macOS and Linux NuGet can only store it in **clear text** in the chosen `nuget.config`, so Orca Dot Net refuses to put it in a workspace config (which could be committed) unless you tick an explicit warning.
+- **User secrets:** reads and writes `%APPDATA%\Microsoft\UserSecrets\<id>\secrets.json` (Windows) or `~/.microsoft/usersecrets/<id>/secrets.json` (macOS/Linux) for the project you edit secrets of.
+- **Temporary folders:** test results, EF Core scripts and the FTP upload configuration in the system temp folder, removed afterwards.
+
+**Credentials**
+- Publish passwords (FTP, Web Deploy, registries) live in Orca's encrypted plugin secrets, never in your profile files; registry passwords are passed to `docker login --password-stdin`.
+- **Azure Container Registry:** reads a short-lived token with `az acr login --expose-token` when you publish to ACR.
+
+**Processes**
+- Lists processes to find running .NET apps and what holds a port: `Win32_Process` via PowerShell and `netstat` on Windows, `ps` and `lsof` on macOS/Linux.
+- Stops processes you started, or that you ask it to stop (**Stop**, **Free port**, **Scan**): `taskkill` on Windows, `SIGTERM`/`SIGKILL` elsewhere.
+
+**Writes into your workspace**
+- `.orcanet/` (with a `.gitignore` of `*`, so Git ignores it): `diagnostics/` (traces and dumps you capture), `publish/` (FTP and Azure upload staging), and, only for worktrees where you switched the agent bridge on, `status.json`, `README.md`, `requests/` and `results/`.
+- Files you ask for from the panel: `.pubxml` profiles, `global.json`, `launchSettings.json` variables, `nuget.config` sources, `.github/workflows/*.yml`, new projects and migrations.
+
+**Network**
+- NuGet feeds you configure (by default `api.nuget.org`) for search, versions and vulnerability data.
+- Your `.http` requests, publish targets (FTP, IIS, container registries, Azure App Service/Kudu), and the apps you run on `localhost`.
+- Nothing is sent anywhere else: no telemetry.
+
+**Terminals and agents**
+- Opens terminals for *Run in Terminal* and `adb shell`, and types text into an agent's terminal only when you click **Send to agent** (or turn on *Send crashes to the agent*).
+- Reads the `agent.tool.after` hook to pick up `dotnet build`/`dotnet test` errors an agent saw in its own shell.
 
 ---
 
@@ -170,18 +214,18 @@ You need **Orca 1.4.274 or later** and the **.NET SDK**.
 orca plugin install cmoussalli/OrcaPlugin-DotNet
 ```
 
-The plugin runs .NET tools for you, so Orca asks you to approve its access the first time; re-run the command with the `--approve <fingerprint>` it prints. Then open the **.NET** panel from Orca's sidebar.
+The plugin runs .NET tools for you, so Orca asks you to approve its access the first time; re-run the command with the `--approve <fingerprint>` it prints. Then open the **Orca Dot Net** panel from Orca's sidebar.
 
 ### Settings
 
-In Orca **Settings → Plugins → .Net**:
+In Orca **Settings → Plugins → Orca Dot Net**:
 
 | Setting | What it does |
 |---|---|
 | Project root override | Scan a fixed folder instead of the focused workspace. |
 | Open web apps in the default browser on start | Open a web app's URL (or the Aspire dashboard) as soon as it's listening. On by default. |
 | Notify when a project crashes | A desktop notification when a run crashes. On by default. |
-| Agent bridge in .orcanet/ | Keep `.orcanet/status.json` up to date and answer agent requests. On by default. |
+| Agent bridge in .orcanet/ (opt-in) | Allow the agent bridge. **Off by default.** Each worktree must also be switched on in the Worktrees window (doing so turns this on too). |
 | Send crashes to the agent | Type a crashed run's error into its worktree's agent. |
 | Submit errors sent to an agent | Press Enter after sending errors to an agent, instead of leaving them for you to review. |
 | Android SDK folder | Where `adb` and the emulator live, for MAUI. Empty finds it automatically. |
@@ -192,6 +236,14 @@ In Orca **Settings → Plugins → .Net**:
 - Links open in your default browser, not Orca's.
 - iOS and Mac Catalyst need a Mac (simulators only); Windows apps need Windows.
 - Publishing to Azure needs the Azure CLI, signed in (except imported Zip Deploy profiles).
+
+## Changelog
+
+### 0.7.1
+
+- **Stop All** on the toolbar: stops every running instance of the workspace's apps, including copies started outside Orca Dot Net (a terminal, another IDE, a stuck process), together with the `dotnet run` or `dotnet watch` that launched them. The existing toolbar button that stops only the projects Orca Dot Net started is now called **Stop** (still Shift+F5).
+- **Stop all App Instances** in a project's right-click menu in the Solution Explorer: stops every running instance of that project, wherever it was started. The solution's right-click menu has **Stop All App Instances** for the whole workspace.
+- **Running Apps** window: lists every running .NET app with the ports it listens on, with a **Stop** button on each app and a button to stop every instance of its project.
 
 ## Development
 

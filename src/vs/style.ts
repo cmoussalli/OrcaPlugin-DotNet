@@ -285,6 +285,7 @@ span.inline-ic { display: inline-flex; }
 .grid tr:hover .row-actions, .grid tr.sel .row-actions { visibility: visible; }
 .grid td input.combo { height: 20px; width: 100%; }
 .grid tr.dim td { color: var(--faint); }
+.grid a.tag { margin-right: 3px; text-decoration: none; }
 
 /* endpoints */
 .links { display: flex; flex-wrap: wrap; gap: 4px; }

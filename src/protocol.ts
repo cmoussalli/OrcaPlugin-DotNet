@@ -241,6 +241,36 @@ export type OsProcess = {
   buildServer: boolean
 }
 
+/**
+ * What a running .NET process is: an app (an apphost .exe or `dotnet App.dll`), the `dotnet run` /
+ * `dotnet watch` launcher above one, another SDK command (build, test, restore…), or a build server.
+ */
+export type DotnetAppKind = 'app' | 'launcher' | 'sdk' | 'build-server'
+
+/** A running .NET process with the TCP ports it listens on (the Running Apps window). */
+export type DotnetApp = {
+  pid: number
+  ppid: number
+  name: string
+  /** The executable's full path, when the OS tells (it does not for some elevated processes). */
+  exe: string
+  commandLine: string
+  kind: DotnetAppKind
+  /** TCP ports it listens on, ascending. */
+  ports: number[]
+  /** Working set in bytes, when known. */
+  memory: number | null
+  /** Start time (ms since the epoch), when known. */
+  startedAt: number | null
+  /** The workspace project it belongs to (by its executable or command line), if any. */
+  projectId: string | null
+  projectName: string | null
+  /** The worktree folder of that project. */
+  root: string | null
+  /** The project whose run Orca Dot Net started this process for (it or one of its parents). */
+  runProjectId: string | null
+}
+
 /** Logs for the build output; run logs use the project id as their source. */
 export const BUILD_SOURCE = 'build'
 /** Output of test runs, package commands and EF Core commands. */
@@ -404,6 +434,11 @@ export type NugetSource = {
   /** Stored credentials: none, a clear-text password, or one NuGet encrypted. */
   credentials: 'none' | 'clear' | 'encrypted'
   username: string | null
+  /**
+   * Why credentials stored for this name are not used: another config re-points the name to a
+   * different URL than the one the credentials were saved for, or the URL is not https://.
+   */
+  credentialNote: string | null
   /** A folder of .nupkg files rather than a feed URL. */
   local: boolean
 }
@@ -415,6 +450,8 @@ export type NugetSources = {
   sources: NugetSource[]
   workspace: NugetConfigTarget | null
   user: NugetConfigTarget
+  /** Saved passwords are stored in clear text (macOS and Linux: NuGet encrypts on Windows only). */
+  clearTextPasswords: boolean
   readAt: number
   error: string | null
 }
@@ -606,7 +643,7 @@ export type DiagTool = 'dotnet-counters' | 'dotnet-trace' | 'dotnet-dump' | 'dot
 export type DiagTarget = {
   pid: number
   name: string
-  /** The OrcaNet run it belongs to. */
+  /** The Orca Dot Net run it belongs to. */
   projectId: string | null
   commandLine: string
 }
@@ -785,7 +822,7 @@ export const PUBLISH_SOURCE = 'publish'
  * - container: a container registry or the local Docker.
  * - azure-webapp, azure-functions: Azure App Service and Azure Functions (zip deploy).
  * - azure-containerapp: Azure Container Apps.
- * - other: a method OrcaNet does not know, handed to `dotnet publish` as it is.
+ * - other: a method Orca Dot Net does not know, handed to `dotnet publish` as it is.
  */
 export type PublishTarget =
   | 'folder'
@@ -923,6 +960,8 @@ declare module 'orca' {
     'agent.run': { input: { action: AgentAction; project?: string | null; filter?: string | null }; output: AgentReport }
     /** Types a summary of the current failures (build, tests, crashed runs) into the agent. */
     'agent.sendReport': { input: Record<string, never>; output: SendResult }
+    /** The agent bridge of the focused worktree: whether the setting allows it and whether it is on here; `enable` switches it. */
+    'agent.bridge': { input: { enable?: boolean }; output: { allowed: boolean; enabled: boolean } }
 
     // 14. Publish
     'publish.get': { input: { force?: boolean }; output: PublishState }
@@ -1017,6 +1056,14 @@ declare module 'orca' {
     'proc.list': { input: Record<string, never>; output: { processes: OsProcess[] } }
     'proc.kill': { input: { pid: number }; output: { ok: boolean; message: string } }
     'port.free': { input: { port: number }; output: { pids: number[]; message: string } }
+    /** Every running .NET process on the machine with its listening ports, matched to projects. */
+    'apps.list': { input: Record<string, never>; output: { apps: DotnetApp[] } }
+    /**
+     * Stops every running instance of the given projects (default: every project of the focused
+     * workspace): runs Orca Dot Net started, and copies started elsewhere (a terminal, an IDE, a
+     * stuck process), with the `dotnet run` / `dotnet watch` above them.
+     */
+    'apps.stopInstances': { input: { projectIds?: string[] }; output: { stopped: number; message: string } }
 
     // 5. URLs and endpoints
     /** Candidate links of a running project (Swagger, Scalar, OpenAPI, health, dashboard), probed. */
@@ -1047,7 +1094,12 @@ declare module 'orca' {
     'nuget.sources': { input: Record<string, never>; output: NugetState }
     /** Adds a source to the workspace's or the user's NuGet.Config, or updates the one of that name there. */
     'nuget.saveSource': {
-      input: { name: string; url: string; target: 'workspace' | 'user'; username?: string; password?: string }
+      /**
+       * The password never goes on a command line. Where NuGet cannot encrypt it (macOS, Linux) it is
+       * written in clear text, which a workspace nuget.config (often committed) only gets with
+       * `allowClearTextInWorkspace`.
+       */
+      input: { name: string; url: string; target: 'workspace' | 'user'; username?: string; password?: string; allowClearTextInWorkspace?: boolean }
       output: NugetState
     }
     'nuget.removeSource': { input: { name: string }; output: NugetState }

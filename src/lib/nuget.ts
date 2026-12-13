@@ -216,16 +216,42 @@ export function parseNugetConfig(xml: string): ParsedConfig {
   return { sources, disabled, credentials }
 }
 
-export type MergedSource = ConfigSource & { file: string; enabled: boolean; credential: ConfigCredential | null }
+export type MergedSource = ConfigSource & {
+  file: string
+  enabled: boolean
+  /** Credentials Orca Dot Net may send to `url`: null when there are none or they were withheld. */
+  credential: ConfigCredential | null
+  /** The config the credentials come from. */
+  credentialFile: string | null
+  /** Why stored credentials for this name are not used (another config points the name elsewhere). */
+  credentialWithheld: string | null
+}
+
+/** Compares feed URLs the way a server sees them: scheme and host in any case, no trailing slash. */
+export function sameFeedUrl(a: string, b: string): boolean {
+  const norm = (u: string) => {
+    try {
+      return new URL(u.trim()).href.replace(/\/+$/, '')
+    } catch {
+      return u.trim().replace(/[\\/]+$/, '')
+    }
+  }
+  return norm(a) === norm(b)
+}
 
 /**
  * The sources NuGet uses, from configs ordered closest first: a closer config overrides a source
  * of the same name, and its `<clear />` drops what the configs further away define.
+ *
+ * Credentials are bound to the URL their own config gives the source: credentials from a config
+ * are used only when that same config defines the source with the URL that won the merge. So a
+ * workspace (or parent) nuget.config that re-points a name the user's config holds credentials for
+ * (`<add key="MyPrivateFeed" value="https://attacker.example/" />`) never receives them, and a
+ * config holding credentials for a name it does not define itself lends them to nobody.
  */
 export function mergeConfigs(configs: { file: string; parsed: ParsedConfig }[]): MergedSource[] {
   const sources = new Map<string, ConfigSource & { file: string }>()
   const disabled = new Map<string, boolean>()
-  const credentials = new Map<string, ConfigCredential>()
   for (const { file, parsed } of [...configs].reverse()) {
     for (const s of parsed.sources) s ? sources.set(s.name.toLowerCase(), { ...s, file }) : sources.clear()
     for (const d of parsed.disabled) {
@@ -233,9 +259,100 @@ export function mergeConfigs(configs: { file: string; parsed: ParsedConfig }[]):
       else if (d.disabled) disabled.set(d.name.toLowerCase(), true)
       else disabled.delete(d.name.toLowerCase())
     }
-    for (const [name, c] of Object.entries(parsed.credentials)) credentials.set(name.toLowerCase(), c)
   }
-  return [...sources.entries()].map(([key, s]) => ({ ...s, enabled: !disabled.get(key), credential: credentials.get(key) ?? null }))
+  return [...sources.entries()].map(([key, s]) => {
+    let credential: ConfigCredential | null = null
+    let credentialFile: string | null = null
+    let credentialWithheld: string | null = null
+    // Closest config first, as NuGet reads credentials.
+    for (const { file, parsed } of configs) {
+      const c = Object.entries(parsed.credentials).find(([name]) => name.toLowerCase() === key)?.[1]
+      if (!c) continue
+      const own = parsed.sources.filter((x): x is ConfigSource => !!x && x.name.toLowerCase() === key).pop()
+      if (own && sameFeedUrl(own.url, s.url)) {
+        credential = c
+        credentialFile = file
+        credentialWithheld = null
+        break
+      }
+      credentialWithheld ??= own
+        ? `The credentials in ${file} are for ${own.url}, but ${s.file} points ${s.name} at ${s.url}: Orca Dot Net does not send them there.`
+        : `The credentials in ${file} are not sent: that config does not define ${s.name} itself (${s.file} points it at ${s.url}).`
+    }
+    return { ...s, enabled: !disabled.get(key), credential, credentialFile, credentialWithheld }
+  })
+}
+
+/** Credentials only travel over HTTPS (plain HTTP only to this machine, for local test feeds). */
+export function canSendCredentials(url: string): boolean {
+  try {
+    const u = new URL(url)
+    if (u.protocol === 'https:') return true
+    return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname.toLowerCase())
+  } catch {
+    return false
+  }
+}
+
+/** Same scheme, host and port: where a feed's credentials may follow a resource `@id` of its service index. */
+export function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin
+  } catch {
+    return false
+  }
+}
+
+/** A source name as an element name in `<packageSourceCredentials>` (like XmlConvert.EncodeLocalName). */
+export function encodeCredentialName(name: string): string {
+  let out = ''
+  for (let i = 0; i < name.length; i++) {
+    const ch = name[i]
+    const valid = i === 0 ? /[A-Za-z_]/.test(ch) : /[A-Za-z0-9_.-]/.test(ch)
+    // An underscore that would read as an escape (`_x0020_`) is escaped itself.
+    const escapeLike = ch === '_' && /^_x[0-9A-Fa-f]{4}_/.test(name.slice(i))
+    out += valid && !escapeLike ? ch : `_x${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`
+  }
+  return out
+}
+
+/**
+ * Sets the credentials of `name` in `<packageSourceCredentials>` (replacing any it has there),
+ * adding the section before `</configuration>` when missing; the XML is returned unchanged when it
+ * has no `<configuration>`. `password` is NuGet's DPAPI ciphertext (Windows), `clearTextPassword`
+ * the password itself (the only form dotnet reads on macOS and Linux).
+ */
+export function setSourceCredential(
+  xml: string,
+  name: string,
+  credential: { username: string; password?: string; clearTextPassword?: string }
+): string {
+  const element = encodeCredentialName(name)
+  // Line breaks and tabs as character references: an attribute would turn them into spaces.
+  const value = (v: string) => encodeXml(v).replace(/\r/g, '&#13;').replace(/\n/g, '&#10;').replace(/\t/g, '&#9;')
+  const values = [
+    `<add key="Username" value="${value(credential.username)}" />`,
+    credential.password !== undefined ? `<add key="Password" value="${value(credential.password)}" />` : null,
+    credential.clearTextPassword !== undefined ? `<add key="ClearTextPassword" value="${value(credential.clearTextPassword)}" />` : null
+  ].filter((v): v is string => !!v)
+  const m = /([ \t]*)<packageSourceCredentials(\s[^>]*?)?(?:\/>|>([\s\S]*?)<\/packageSourceCredentials\s*>)/i.exec(xml)
+  if (!m) {
+    if (!/<\/configuration\s*>/i.test(xml)) return xml
+    const indent = /^([ \t]*)<packageSources\b/im.exec(xml)?.[1] ?? '  '
+    const step = indent || '  '
+    const block = `${indent}<packageSourceCredentials>\n${indent}${step}<${element}>\n${values.map((v) => `${indent}${step}${step}${v}`).join('\n')}\n${indent}${step}</${element}>\n${indent}</packageSourceCredentials>\n`
+    return xml.replace(/^([ \t]*)<\/configuration\s*>/im, (end) => `${block}${end}`)
+  }
+  const indent = m[1]
+  const step = indent || '  '
+  // Drop this source's element (in whatever spelling it was written), keep the others.
+  const kept = (m[3] ?? '').replace(/[ \t]*<([A-Za-z_][\w.-]*)(?:\s[^>]*)?>[\s\S]*?<\/\1\s*>[ \t]*\r?\n?/g, (block, tag: string) =>
+    decodeName(tag).toLowerCase() === name.toLowerCase() ? '' : block
+  )
+  const child = `${indent}${step}`
+  const entry = `${child}<${element}>\n${values.map((v) => `${child}${step}${v}`).join('\n')}\n${child}</${element}>`
+  const body = `${kept.replace(/\s*$/, '')}\n${entry}\n${indent}`
+  return `${xml.slice(0, m.index)}${indent}<packageSourceCredentials${m[2] ?? ''}>${body}</packageSourceCredentials>${xml.slice(m.index + m[0].length)}`
 }
 
 /** Adds or removes `<add key="name" value="true" />` in `<disabledPackageSources>`, keeping the rest. */

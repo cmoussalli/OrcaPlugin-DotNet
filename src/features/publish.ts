@@ -4,7 +4,7 @@
 // Deploy package, a container registry, or Azure (App Service, Functions, Container Apps).
 //
 // The SDK publishes Web Deploy, packages, containers and zip deploy with credentials itself
-// (`dotnet publish -p:PublishProfile`). For a folder, OrcaNet sets the destination (and deletes
+// (`dotnet publish -p:PublishProfile`). For a folder, Orca Dot Net sets the destination (and deletes
 // what was there when asked); for FTP and Azure through the Azure CLI, it publishes into
 // `.orcanet/publish/` and uploads from there. Passwords live in Orca's encrypted secrets.
 import { spawn } from 'node:child_process'
@@ -631,7 +631,7 @@ export class Publish {
     const full = path.resolve(dir)
     const guarded = [root, projectDir, homedir()]
     if (path.dirname(full) === full || guarded.some((g) => inside(full, g)))
-      fail('invalid_params', `OrcaNet will not delete the files in ${full}: it holds the workspace, the project or your home folder. Pick a publish folder of its own.`)
+      fail('invalid_params', `Orca Dot Net will not delete the files in ${full}: it holds the workspace, the project or your home folder. Pick a publish folder of its own.`)
     let entries: string[]
     try {
       entries = await readdir(full)

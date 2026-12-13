@@ -11,8 +11,8 @@ import { checkbox, confirmTb, empty, field, ic, relTime, select, sep, tb } from 
 
 type Mode = 'installed' | 'updates' | 'vulnerable' | 'browse' | 'sources'
 
-type SourceForm = { name: string; url: string; target: 'workspace' | 'user'; username: string; password: string; editing: string | null }
-const blankForm = (): SourceForm => ({ name: '', url: '', target: 'workspace', username: '', password: '', editing: null })
+type SourceForm = { name: string; url: string; target: 'workspace' | 'user'; username: string; password: string; clearTextOk: boolean; editing: string | null }
+const blankForm = (): SourceForm => ({ name: '', url: '', target: 'workspace', username: '', password: '', clearTextOk: false, editing: null })
 
 const N = {
   state: null as NugetState | null,
@@ -77,7 +77,13 @@ async function saveSource(): Promise<void> {
   const s = await ctx.call<NugetState>(
     'nuget.saveSource',
     // Orca rejects request fields that are undefined: leave them out instead.
-    { name, url: f.url.trim(), target: f.target, ...(f.password ? { username: f.username.trim(), password: f.password } : {}) },
+    {
+      name,
+      url: f.url.trim(),
+      target: f.target,
+      ...(f.password ? { username: f.username.trim(), password: f.password } : {}),
+      ...(f.password && f.target === 'workspace' && f.clearTextOk ? { allowClearTextInWorkspace: true } : {})
+    },
     120000
   )
   N.saving = false
@@ -102,7 +108,7 @@ async function enableSource(name: string, enabled: boolean): Promise<void> {
 }
 
 function editSource(s: NugetSource): void {
-  N.form = { name: s.name, url: s.url, target: s.scope === 'user' ? 'user' : 'workspace', username: s.username ?? '', password: '', editing: s.name }
+  N.form = { name: s.name, url: s.url, target: s.scope === 'user' ? 'user' : 'workspace', username: s.username ?? '', password: '', clearTextOk: false, editing: s.name }
   ctx.redraw()
 }
 
@@ -386,7 +392,8 @@ function sourcesTable(state: NugetState): Child {
             s.name,
             s.credentials !== 'none'
               ? h('span', { class: 'tag', title: `Signs in as ${s.username ?? '(no user name)'}; the password is ${s.credentials === 'clear' ? 'stored in clear text' : 'encrypted'}` }, ' ', ic('key'))
-              : null
+              : null,
+            s.credentialNote ? h('span', { class: 'tag yellow', title: s.credentialNote }, ' ', ic('warning')) : null
           ),
           h('td', { class: 'muted', title: s.url }, s.url),
           h('td', { class: 'muted', title: s.file }, h('span', { class: `tag ${scope.tone}`, title: scope.title }, scope.label), ' ', s.configPath),
@@ -457,6 +464,15 @@ function sourceForm(state: NugetState): Child {
       field({ value: f.password, set: set('password'), placeholder: known?.credentials !== 'none' && updating ? 'Password (empty keeps it)' : 'Password or access token', focus: 'srcpass', width: '180px', type: 'password', onEnter: saveSource }),
       h('span', { class: 'muted' }, 'For private feeds such as Azure Artifacts or GitHub Packages.')
     ),
+    src.clearTextPasswords && f.target === 'workspace'
+      ? h(
+          'div',
+          { class: 'form-row' },
+          h('span', { class: 'note err' }, ic('warning'), ' On this system NuGet keeps passwords in clear text, and the workspace nuget.config is easily committed. Prefer saving credentials in the User config.'),
+          checkbox('Store the password in clear text in the workspace config anyway', f.clearTextOk, (v) => ((N.form.clearTextOk = v), ctx.redraw()))
+        )
+      : null,
+    known?.credentialNote ? h('div', { class: 'form-row' }, h('span', { class: 'note err' }, ic('warning'), ' ', known.credentialNote)) : null,
     h(
       'div',
       { class: 'form-row' },

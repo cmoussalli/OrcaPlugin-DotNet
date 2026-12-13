@@ -17,7 +17,8 @@ import {
 import { fail, isWindows, rootKey, tail, type FeatureHost } from './host.ts'
 
 const INFO_TTL_MS = 60_000
-const SECRETS_ID = /^[\w.-]+$/
+/** A UserSecretsId; never `.` or `..`, which would make its folder the secrets root or its parent. */
+const SECRETS_ID = /^(?!\.{1,2}$)[\w.-]+$/
 
 async function isFile(file: string): Promise<boolean> {
   try {
@@ -37,6 +38,7 @@ async function findGlobalJson(root: string): Promise<string | null> {
 }
 
 export function secretsFile(id: string): string {
+  if (!SECRETS_ID.test(id)) fail('invalid_params', `UserSecretsId "${id.slice(0, 80)}" has characters Orca Dot Net will not use in a path.`)
   const appData = process.env.APPDATA || path.join(homedir(), 'AppData', 'Roaming')
   return isWindows
     ? path.join(appData, 'Microsoft', 'UserSecrets', id, 'secrets.json')
@@ -150,7 +152,7 @@ export class Config {
 
   private secretsIdOf(project: ProjectInfo): string | null {
     const id = project.userSecretsId
-    if (id && !SECRETS_ID.test(id)) fail('invalid_params', `UserSecretsId "${id}" has characters OrcaNet will not use in a path.`)
+    if (id && !SECRETS_ID.test(id)) fail('invalid_params', `UserSecretsId "${id}" has characters Orca Dot Net will not use in a path.`)
     return id
   }
 

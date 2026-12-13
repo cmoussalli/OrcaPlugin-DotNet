@@ -63,6 +63,25 @@ export function isNetworkSerial(serial: string): boolean {
   return /^(\d{1,3}\.){3}\d{1,3}:\d+$/.test(serial) || /^\[[0-9a-f:.%\w]+\]:\d+$/i.test(serial) || /\._adb-tls-connect\._tcp\.?$/i.test(serial)
 }
 
+/**
+ * A serial safe to hand adb, MSBuild (`-p:AdbTarget=-s <serial>`) and a terminal: letters, digits
+ * and `._:[]-` only, not starting with `-` (which adb would read as an option).
+ */
+export function isAdbSerial(serial: unknown): serial is string {
+  return typeof serial === 'string' && serial.length > 0 && serial.length <= 128 && /^[A-Za-z0-9._:\[\]-]+$/.test(serial) && !serial.startsWith('-')
+}
+
+/**
+ * An Android package name (`<ApplicationId>`): dot-separated identifiers, at least two. adb runs
+ * `adb shell pidof`/`am force-stop` through the device's `/bin/sh -c`, so nothing else may pass.
+ */
+export function isAndroidPackage(id: unknown): id is string {
+  return typeof id === 'string' && id.length <= 255 && /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(id)
+}
+
+/** An iOS simulator UDID (hex and dashes). */
+export const isAppleUdid = (udid: unknown): udid is string => typeof udid === 'string' && /^[A-Za-z0-9][A-Za-z0-9-]{0,63}$/.test(udid)
+
 /** `adb devices -l`: one row per device, `serial state key:value…` (state may hold spaces: "no permissions (…)"). */
 export function parseAdbDevices(text: string): AdbDevice[] {
   const out: AdbDevice[] = []
@@ -189,8 +208,13 @@ export function pairingQrText(name: string, password: string): string {
   return `WIFI:T:ADB;S:${name};P:${password};;`
 }
 
-/** A random name and password for QR pairing, as Android Studio makes them. */
-export function pairingSecrets(random: () => number = Math.random): { name: string; password: string } {
+/** A uniform random number in [0, 1) from the OS's cryptographic generator (Web Crypto: this file also loads in the panel, which can't import node: modules). */
+function secureRandom(): number {
+  return globalThis.crypto.getRandomValues(new Uint32Array(1))[0] / 0x1_0000_0000
+}
+
+/** A random name and password for QR pairing, as Android Studio makes them (cryptographically random). */
+export function pairingSecrets(random: () => number = secureRandom): { name: string; password: string } {
   const pick = (n: number, chars: string) => Array.from({ length: n }, () => chars[Math.floor(random() * chars.length)]).join('')
   const alnum = 'abcdefghijklmnopqrstuvwxyz0123456789'
   return { name: `orcanet-${pick(10, alnum)}`, password: pick(12, `${alnum}ABCDEFGHIJKLMNOPQRSTUVWXYZ`) }
@@ -228,7 +252,7 @@ export type MauiRunOptions = {
   appleUdid?: string
   /** Windows: run unpackaged (`WindowsPackageType=None`), which `dotnet run` needs. */
   unpackaged?: boolean
-  /** An Android SDK folder to hand MSBuild (when found by OrcaNet rather than MSBuild). */
+  /** An Android SDK folder to hand MSBuild (when found by Orca Dot Net rather than MSBuild). */
   androidSdk?: string | null
 }
 
@@ -243,10 +267,16 @@ export function mauiRunArgs(o: MauiRunOptions): string[] {
     return ['run', '--project', o.projectFile, ...common, ...(o.unpackaged === false ? [] : ['--property:WindowsPackageType=None']), '--property:GenerateFullPaths=true']
   const args = ['build', o.projectFile, '-t:Run', ...common, '-nologo', '--property:GenerateFullPaths=true']
   if (o.platform === 'android') {
-    if (o.androidSerial) args.push(`-p:AdbTarget=-s ${o.androidSerial}`)
+    if (o.androidSerial) {
+      if (!isAdbSerial(o.androidSerial)) throw new Error(`${JSON.stringify(String(o.androidSerial).slice(0, 80))} is not a valid adb device serial.`)
+      args.push(`-p:AdbTarget=-s ${o.androidSerial}`)
+    }
     if (o.androidSdk) args.push(`-p:AndroidSdkDirectory=${o.androidSdk}`)
   }
-  if (o.platform === 'ios' && o.appleUdid) args.push(`-p:_DeviceName=:v2:udid=${o.appleUdid}`)
+  if (o.platform === 'ios' && o.appleUdid) {
+    if (!isAppleUdid(o.appleUdid)) throw new Error(`${JSON.stringify(String(o.appleUdid).slice(0, 80))} is not a valid simulator UDID.`)
+    args.push(`-p:_DeviceName=:v2:udid=${o.appleUdid}`)
+  }
   return args
 }
 

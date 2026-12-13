@@ -1,4 +1,4 @@
-// Just enough XML for the files OrcaNet reads (TRX, Cobertura, Directory.Packages.props): the
+// Just enough XML for the files Orca Dot Net reads (TRX, Cobertura, Directory.Packages.props): the
 // worker runs on Node, which has no DOMParser. Elements are found by regex, never evaluated.
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }

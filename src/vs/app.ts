@@ -1,4 +1,4 @@
-// OrcaNet's Visual Studio-style panel: standard toolbar, Solution Explorer, and the Error List,
+// Orca Dot Net's Visual Studio-style panel: standard toolbar, Solution Explorer, and the Error List,
 // Output and Processes tool windows plus the feature windows in tools/, over src/worker.ts.
 import { findLocation } from '../lib/logs'
 import {
@@ -63,10 +63,11 @@ import { publishProject, publishTool, setPublishState } from './tools/publish'
 import { newItemIn, newProjectIn, referencesOf, scaffoldTool } from './tools/scaffold'
 import { setTestState, testsTool } from './tools/tests'
 import { worktreesTool } from './tools/worktrees'
+import { appsTool, reloadApps, stopProjectInstances } from './tools/apps'
 import { ic, sep, tb } from './ui'
 
 /** Tool windows beyond the MVP's Error List, Output and Processes, in tab order. */
-const MODULES: ToolModule[] = [endpointsTool, testsTool, nugetTool, efTool, envTool, scaffoldTool, containersTool, publishTool, diagTool, mauiTool, worktreesTool]
+const MODULES: ToolModule[] = [appsTool, endpointsTool, testsTool, nugetTool, efTool, envTool, scaffoldTool, containersTool, publishTool, diagTool, mauiTool, worktreesTool]
 const moduleOf = (id: string) => MODULES.find((m) => m.id === id)
 
 // ------------------------------------------------------------------ bridge to Orca and the worker
@@ -323,6 +324,13 @@ async function stopAll(): Promise<void> {
   if (!live.length) return
   flash(`Stopping ${live.length} project${live.length === 1 ? '' : 's'}…`, 'stop')
   await Promise.all(live.map((r) => call('run.stop', { projectId: r.projectId })))
+}
+
+/** Stops every running instance of the workspace's apps (or of some projects), wherever it was started. */
+async function stopInstances(only?: ProjectInfo[]): Promise<void> {
+  flash(only?.length === 1 ? `Stopping every instance of ${only[0].name}…` : "Stopping every running instance of this workspace's apps…", 'stop')
+  await stopProjectInstances(only?.map((p) => p.id))
+  reloadApps()
 }
 
 async function restartAll(): Promise<void> {
@@ -699,7 +707,10 @@ function renderToolbar(): Child[] {
       on: watchOn && single?.kind !== 'maui',
       disabled: !t || single?.kind === 'maui'
     }),
-    tb('stop', 'Stop All', stopAll, { disabled: !live.length, key: 'Shift+F5' }),
+    tb('stop', 'Stop', stopAll, { disabled: !live.length, key: 'Shift+F5' }),
+    tb('stop-all', "Stop All: every running instance of this workspace's apps, including copies started outside Orca Dot Net", () => stopInstances(), {
+      disabled: !projects().some((x) => x.runnable)
+    }),
     tb('restart', 'Restart', restartAll, { disabled: !live.length, key: 'Ctrl+Shift+F5' }),
     sep(),
     tb('build', `Build ${buildTargetFor()?.name ?? 'Solution'}`, () => build('build'), { disabled: building || !p, key: 'Ctrl+Shift+B' }),
@@ -1013,6 +1024,18 @@ function runChip(run: RunInfo | undefined): Child {
 
 async function openUrl(url: string): Promise<void> {
   const fixed = url.replace(/:\/\/(\+|\*|0\.0\.0\.0|\[::\])/, '://localhost')
+  // URLs come from repository files (launchSettings.json, .http files): only web pages are opened,
+  // never file:, javascript: or a custom protocol handler.
+  let protocol = ''
+  try {
+    protocol = new URL(fixed).protocol
+  } catch {
+    // Not a URL at all.
+  }
+  if (protocol !== 'http:' && protocol !== 'https:') {
+    showBanner(`Not opening ${fixed.slice(0, 120)}: only http and https links are opened.`, 'warning')
+    return
+  }
   try {
     await frame().shell?.openExternal(fixed)
   } catch (error) {
@@ -1031,6 +1054,7 @@ function projectMenu(p: ProjectInfo): MenuItem[] {
       ...(p.kind === 'maui' ? [] : [{ label: 'Start with Hot Reload', icon: 'flame', disabled: live, action: () => start(p, true) }]),
       { label: 'Run in Terminal', icon: 'terminal', action: () => call('run.terminal', { projectId: p.id }) },
       { label: 'Stop', icon: 'stop', disabled: !live, action: () => stop(p.id) },
+      { label: 'Stop all App Instances', icon: 'stop-all', action: () => stopInstances([p]) },
       { label: 'Restart', icon: 'restart', disabled: !live, action: () => restart(p.id) },
       'sep'
     )
@@ -1113,7 +1137,8 @@ function solutionMenu(sln: SolutionInfo): MenuItem[] {
     } },
     ...(p?.groups ?? []).map((g) => ({ label: `Delete Group '${g.name}'`, icon: 'close', action: () => deleteGroup(g.name) })),
     'sep',
-    { label: 'Stop All', icon: 'stop', disabled: !liveHere().length, action: stopAll }
+    { label: 'Stop', icon: 'stop', disabled: !liveHere().length, action: stopAll },
+    { label: 'Stop All App Instances', icon: 'stop-all', disabled: !projects().some((x) => x.runnable), action: () => stopInstances() }
   ]
 }
 
@@ -1798,7 +1823,7 @@ function processesWindow(): Child[] {
 
   const orphanTable =
     S.orphans === null
-      ? h('div', { class: 'empty' }, 'Scan to find dotnet processes OrcaNet did not start, such as a stuck dotnet.exe holding a port.')
+      ? h('div', { class: 'empty' }, 'Scan to find dotnet processes Orca Dot Net did not start, such as a stuck dotnet.exe holding a port.')
       : S.orphans.length
         ? h(
             'table',
@@ -1831,7 +1856,7 @@ function processesWindow(): Child[] {
         : h('div', { class: 'empty' }, ic('check'), ' No stray .NET processes.')
 
   const section = (label: string) => h('div', { class: 'section' }, label, h('span', { class: 'rule' }))
-  return [bar, h('div', { class: 'body', dataset: { scroll: 'processes' } }, section('Started by OrcaNet'), runTable, section('Other .NET processes'), orphanTable)]
+  return [bar, h('div', { class: 'body', dataset: { scroll: 'processes' } }, section('Started by Orca Dot Net'), runTable, section('Other .NET processes'), orphanTable)]
 }
 
 // ------------------------------------------------------------------ status bar

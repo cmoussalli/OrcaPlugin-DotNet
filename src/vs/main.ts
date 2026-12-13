@@ -1,4 +1,4 @@
-// Entry of the OrcaNet panel (an HTML panel: Orca wraps this module in a page).
+// Entry of the Orca Dot Net panel (an HTML panel: Orca wraps this module in a page).
 // Outside Orca (a browser preview), a mock bridge with sample data stands in for the worker.
 import { mount } from './app'
 

@@ -1,4 +1,4 @@
-// A small zip writer for the packages OrcaNet deploys to Azure (zip deploy). Deflate comes from
+// A small zip writer for the packages Orca Dot Net deploys to Azure (zip deploy). Deflate comes from
 // Node's zlib; no zip64, so each file and the whole archive stay under 4 GB.
 import zlib from 'node:zlib'
 

@@ -1,12 +1,19 @@
-// 13. Agent hooks. Agents cannot call plugin commands, but they can read and write files, so every
-// worktree OrcaNet knows gets a small file bridge in `<root>/.orcanet/`:
+// 13. Agent hooks. Agents cannot call plugin commands, but they can read and write files, so a
+// worktree the person opted in (the `agentBridge` setting, off by default, plus a per-worktree switch
+// in the Worktrees window kept in plugin storage) gets a small file bridge in `<root>/.orcanet/`:
 //   status.json            runs, the last build with its errors, the last test run with failures
 //   requests/<name>.json   { "action": "build-test", "project": "src/Api/Api.csproj" } from an agent
-//   results/<name>.json    the report OrcaNet writes back once the action is done
-// The same actions answer the `OrcaNet: Build and test` command and the panel. A crashed run can
+//   results/<name>.json    the report Orca Dot Net writes back once the action is done
+// The same actions answer the `Orca Dot Net: Build and test` command and the panel. A crashed run can
 // also be typed into the worktree's agent, and `dotnet build`/`dotnet test` an agent runs in its own
 // shell (seen through the `agent.tool.after` hook) fill the Error List.
-import { mkdtemp, readdir, readFile, rm, stat, writeFile, rename } from 'node:fs/promises'
+//
+// Safety: a repository is untrusted input. The bridge never writes into, or reads requests from, a
+// worktree the person did not switch on, and it never runs a request that was already there when the
+// worktree was switched on, that Git tracks (shipped with the repository, or brought in by a checkout
+// or pull), or that sits behind a symbolic link. Such files are left alone and reported in the log.
+import { execFile } from 'node:child_process'
+import { lstat, mkdtemp, readdir, readFile, rm, stat, writeFile, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { TEST_SOURCE, type AgentAction, type AgentReport, type Discovery, type ProjectInfo, type RunInfo } from '../protocol.ts'
@@ -19,23 +26,26 @@ const ACTIONS: AgentAction[] = ['status', 'build', 'test', 'build-test', 'start'
 const POLL_MS = 2000
 const WRITE_DELAY_MS = 1000
 const RESULT_TTL_MS = 60 * 60_000
-const README_VERSION = 1
+const README_VERSION = 3
+/** Plugin storage key: rootKey → when the person switched the bridge on for that worktree (ms). */
+const ROOTS_KEY = 'agentBridgeRoots'
 
 const README = `<!-- orcanet-bridge v${README_VERSION} -->
-# OrcaNet agent bridge
+# Orca Dot Net agent bridge
 
-OrcaNet (the .NET panel in Orca) keeps this folder up to date for agents working in this worktree.
-Git ignores it (see .gitignore).
+Orca Dot Net (the Orca Dot Net panel in Orca, an unofficial community plugin) keeps this folder up to date for agents working in this worktree.
+Git ignores it (see .gitignore). The person using Orca switched the bridge on for this worktree;
+request files that Git tracks, or that were here before it was switched on, are never run.
 
 ## Read the current state
 
-\`status.json\` holds the projects OrcaNet runs here (status, URLs, exit code, the last log lines of a
+\`status.json\` holds the projects Orca Dot Net runs here (status, URLs, exit code, the last log lines of a
 crashed run), the last build (errors and warnings with file and line), and the last test run (each
 failure with its message, stack trace and location). It is rewritten whenever something changes.
 
-## Ask OrcaNet to do something
+## Ask Orca Dot Net to do something
 
-Write a JSON file into \`requests/\`; OrcaNet picks it up within a few seconds, deletes it, and writes
+Write a JSON file into \`requests/\`; Orca Dot Net picks it up within a few seconds, deletes it, and writes
 the answer to \`results/<same name>.json\` when the work is done (builds and tests can take minutes):
 
 \`\`\`json
@@ -74,9 +84,13 @@ export class AgentBridge {
   private poller: ReturnType<typeof setInterval> | null = null
   private writeTimer: ReturnType<typeof setTimeout> | null = null
   private enabledAt = 0
-  private enabledValue = true
+  private enabledValue = false
   private polling = false
   private readonly written = new Set<string>()
+  /** Worktrees the person switched the bridge on for: rootKey → since when (ms). */
+  private rootsOn: Record<string, number> | null = null
+  /** Request files refused once (`path|mtime`), so they are not checked and logged again. */
+  private readonly refused = new Set<string>()
   /** Test results of runs made for agents in worktrees that are not focused. */
   private readonly direct = new Map<string, DirectTests>()
   private queue: Promise<unknown> = Promise.resolve()
@@ -93,21 +107,62 @@ export class AgentBridge {
     this.poller = null
   }
 
+  /** The `agentBridge` setting: the master switch, off until the person turns it on. */
   private async enabled(): Promise<boolean> {
     if (Date.now() - this.enabledAt > 10_000) {
-      this.enabledValue = await this.c.setting('agentBridge', true)
+      this.enabledValue = (await this.c.setting('agentBridge', false)) === true
       this.enabledAt = Date.now()
     }
     return this.enabledValue
   }
 
-  /** The focused worktree and every worktree with a run: the ones agents may be working in. */
-  private roots(): string[] {
+  private async rootMap(): Promise<Record<string, number>> {
+    if (!this.rootsOn) {
+      const stored = await this.c.host.orca.storage.get(ROOTS_KEY).catch(() => null)
+      const map: Record<string, number> = {}
+      if (stored && typeof stored === 'object' && !Array.isArray(stored))
+        for (const [k, v] of Object.entries(stored as Record<string, unknown>)) if (typeof v === 'number' && Number.isFinite(v)) map[k] = v
+      this.rootsOn = map
+    }
+    return this.rootsOn
+  }
+
+  /** Whether the bridge may run at all (the setting) and whether it is on for this worktree. */
+  async bridgeState(root: string): Promise<{ allowed: boolean; enabled: boolean }> {
+    const allowed = await this.enabled()
+    return { allowed, enabled: allowed && (await this.rootMap())[rootKey(root)] !== undefined }
+  }
+
+  /**
+   * Switches the bridge on or off for one worktree: the person's explicit choice in the panel.
+   * Switching it on also turns on the `agentBridge` setting. Requests already in the folder are not run.
+   */
+  async setBridge(root: string, on: boolean): Promise<{ allowed: boolean; enabled: boolean }> {
+    const map = { ...(await this.rootMap()) }
+    if (on) {
+      if (!(await this.enabled())) {
+        await this.c.host.orca.settings.set('agentBridge', true)
+        this.enabledValue = true
+        this.enabledAt = Date.now()
+      }
+      map[rootKey(root)] = Date.now()
+    } else delete map[rootKey(root)]
+    this.rootsOn = map
+    await this.c.host.orca.storage.set(ROOTS_KEY, map)
+    this.written.delete(rootKey(root))
+    if (on) await this.writeStatus(root).catch((e) => this.c.log(`agent bridge: ${(e as Error).message}`))
+    return this.bridgeState(root)
+  }
+
+  /** The focused worktree and every worktree with a run, among those the bridge is switched on for. */
+  private async roots(): Promise<{ root: string; since: number }[]> {
+    if (!(await this.enabled())) return []
+    const map = await this.rootMap()
     const out = new Map<string, string>()
     const d = this.c.currentDiscovery()
     if (d?.projects.length) out.set(rootKey(d.root), d.root)
     for (const r of this.c.allRuns()) out.set(rootKey(r.root), r.root)
-    return [...out.values()]
+    return [...out.entries()].filter(([k]) => map[k] !== undefined).map(([k, root]) => ({ root, since: map[k] }))
   }
 
   /** Something changed: rewrite status.json soon. */
@@ -120,8 +175,7 @@ export class AgentBridge {
   }
 
   private async writeAll(): Promise<void> {
-    if (!(await this.enabled())) return
-    for (const root of this.roots()) await this.writeStatus(root).catch((e) => this.c.log(`agent bridge: ${(e as Error).message}`))
+    for (const { root } of await this.roots()) await this.writeStatus(root).catch((e) => this.c.log(`agent bridge: ${(e as Error).message}`))
   }
 
   private async writeJson(file: string, value: unknown): Promise<void> {
@@ -211,17 +265,37 @@ export class AgentBridge {
     if (this.polling) return
     this.polling = true
     try {
-      if (!(await this.enabled())) return
-      for (const root of this.roots()) {
+      for (const { root, since } of await this.roots()) {
         const dir = path.join(root, '.orcanet', 'requests')
         let names: string[]
         try {
+          if (!(await realFolder(path.join(root, '.orcanet'))) || !(await realFolder(dir))) continue
           names = (await readdir(dir)).filter((n) => n.toLowerCase().endsWith('.json'))
         } catch {
           continue
         }
+        // Only asked when there is a request: requests that came with the repository are never run.
+        const tracked = names.length ? await gitTracked(root, '.orcanet') : new Set<string>()
         for (const name of names) {
           const file = path.join(dir, name)
+          const info = await lstat(file).catch(() => null)
+          if (!info) continue
+          const key = `${rootKey(file)}|${info.mtimeMs}`
+          if (this.refused.has(key)) continue
+          const why = !info.isFile()
+            ? 'it is not a plain file'
+            : tracked === null
+              ? 'Git could not tell whether the repository tracks it'
+              : tracked.has(`.orcanet/requests/${name}`.toLowerCase())
+                ? 'Git tracks it (it is part of the repository)'
+                : info.mtimeMs < since
+                  ? 'it was already there when the bridge was switched on for this worktree'
+                  : null
+          if (why) {
+            this.refused.add(key)
+            this.c.log(`agent bridge: not running .orcanet/requests/${name} in ${root}: ${why}.`)
+            continue
+          }
           let request: Record<string, unknown> = {}
           let problem: string | null = null
           try {
@@ -404,7 +478,7 @@ export class AgentBridge {
     for (const run of r.runs.filter((x) => x.status === 'crashed'))
       parts.push(`${run.project} crashed (exit code ${run.exitCode ?? '?'}). Last log lines:\n${(run.log ?? []).slice(-25).join('\n')}`)
     if (!parts.length) return null
-    return `OrcaNet reports problems in this worktree. Please find the causes and fix them.\n\n\`\`\`\n${parts.join('\n\n')}\n\`\`\`\n`
+    return `Orca Dot Net reports problems in this worktree. Please find the causes and fix them.\n\n\`\`\`\n${parts.join('\n\n')}\n\`\`\`\n`
   }
 
   async crashed(info: RunInfo, workspaceId: string | null): Promise<void> {
@@ -428,6 +502,30 @@ export class AgentBridge {
     if (!collector.items.length) return
     this.c.host.setDiagnostics(sortDiagnostics(collector.items), `agent: ${command.slice(0, 80)}`)
   }
+}
+
+/** A real folder, not a symbolic link or junction (a repository could point one somewhere else). */
+async function realFolder(dir: string): Promise<boolean> {
+  const info = await lstat(dir).catch(() => null)
+  return !!info && info.isDirectory() && !info.isSymbolicLink()
+}
+
+/**
+ * The paths Git tracks under `sub` (relative to the worktree, `/`-separated, lower case). An empty
+ * set when Git is missing or `root` is not a repository; null when Git failed otherwise, and then
+ * nothing is run.
+ */
+export function gitTracked(root: string, sub: string): Promise<Set<string> | null> {
+  return new Promise((resolve) => {
+    execFile('git', ['-C', root, 'ls-files', '-z', '--', sub], { windowsHide: true, timeout: 15000, maxBuffer: 4 * 1024 * 1024, encoding: 'utf8' }, (error, stdout, stderr) => {
+      if (error) {
+        if (error.code === 'ENOENT' || /not a git repository/i.test(String(stderr))) resolve(new Set())
+        else resolve(null)
+        return
+      }
+      resolve(new Set(String(stdout).split('\0').filter(Boolean).map((p) => p.replace(/\\/g, '/').toLowerCase())))
+    })
+  })
 }
 
 function commandOf(input: unknown): string | null {
