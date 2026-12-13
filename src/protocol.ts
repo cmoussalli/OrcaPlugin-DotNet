@@ -984,6 +984,8 @@ declare module 'orca' {
     'publish.import': { input: { projectId: string; content?: string; path?: string }; output: { profiles: PublishProfile[]; state: PublishState } }
     /** Opens a folder in the system file manager. */
     'publish.openFolder': { input: { path: string }; output: { opened: boolean } }
+    /** Opens the local folder a profile publishes into (the folder, package or staging folder); answers its path. */
+    'publish.openTarget': { input: { file: string }; output: { opened: boolean; path: string } }
     /** Writes a GitHub Actions workflow that publishes like the profile; answers its path. */
     'publish.workflow': { input: { file: string }; output: { file: string } }
 
@@ -1053,6 +1055,8 @@ declare module 'orca' {
     'file.open': { input: { file: string; line?: number | null }; output: { opened: boolean } }
     /** A folder of the workspace for the Solution Explorer: folders first, build output left out. */
     'files.list': { input: { dir: string }; output: { entries: FileEntry[]; truncated: boolean } }
+    /** Shows a file (selected) or a folder (opened) in Explorer, Finder or the desktop's file manager. */
+    'files.reveal': { input: { path: string }; output: { opened: boolean } }
     'proc.list': { input: Record<string, never>; output: { processes: OsProcess[] } }
     'proc.kill': { input: { pid: number }; output: { ok: boolean; message: string } }
     'port.free': { input: { port: number }; output: { pids: number[]; message: string } }

@@ -27,6 +27,7 @@ declare module 'node:child_process' {
     cwd?: string
     env?: Record<string, string | undefined>
     windowsHide?: boolean
+    windowsVerbatimArguments?: boolean
     detached?: boolean
     shell?: boolean
     stdio?: ('pipe' | 'ignore' | 'inherit')[] | 'pipe' | 'ignore'

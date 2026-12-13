@@ -43,6 +43,7 @@ import { Worktrees } from './features/worktrees.ts'
 import { annotateApps, instanceRoots } from './lib/apps.ts'
 import { discover } from './lib/discovery.ts'
 import { shiftEnv, shiftUrls, splitArgs } from './lib/ports.ts'
+import { pathKind, revealPath } from './lib/reveal.ts'
 import { findLocation, LineSplitter, LogBuffer } from './lib/logs.ts'
 import { DiagnosticCollector, sortDiagnostics } from './lib/msbuild.ts'
 import {
@@ -1494,6 +1495,11 @@ export default function activate(host: OrcaWorkerApi): void {
   h.handle('diag.sendToAgent', async () => c.sendDiagnosticsToAgent())
   h.handle('file.open', async ({ file }) => ({ opened: await c.openFile(file) }))
   h.handle('files.list', async ({ dir }) => c.listFiles(dir))
+  h.handle('files.reveal', async ({ path: p }) => {
+    const found = await pathKind(p)
+    if (!found) fail('invalid_params', `${path.resolve(p)} no longer exists.`)
+    return { opened: revealPath(found.full, found.isDir) }
+  })
   h.handle('proc.list', async () => ({ processes: await c.orphanProcesses() }))
   h.handle('proc.kill', async ({ pid }) => c.killPid(pid))
   h.handle('port.free', async ({ port }) => c.freePort(port))
@@ -1633,6 +1639,7 @@ export default function activate(host: OrcaWorkerApi): void {
   h.handle('publish.azure', async ({ kind }) => c.publish.azure(kind))
   h.handle('publish.import', async ({ projectId, content, path: file }) => c.publish.importSettings(projectId, content, file))
   h.handle('publish.openFolder', async ({ path: dir }) => ({ opened: await c.publish.openFolder(dir) }))
+  h.handle('publish.openTarget', async ({ file }) => c.publish.openTarget(file))
   h.handle('publish.workflow', async ({ file }) => ({ file: await c.publish.workflow(file) }))
 
   // 15. MAUI, devices and wireless ADB

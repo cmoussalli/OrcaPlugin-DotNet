@@ -7,7 +7,6 @@
 // (`dotnet publish -p:PublishProfile`). For a folder, Orca Dot Net sets the destination (and deletes
 // what was there when asked); for FTP and Azure through the Azure CLI, it publishes into
 // `.orcanet/publish/` and uploads from there. Passwords live in Orca's encrypted secrets.
-import { spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
@@ -23,6 +22,7 @@ import {
 } from '../protocol.ts'
 import { DiagnosticCollector, sortDiagnostics } from '../lib/msbuild.ts'
 import { isWindows } from '../lib/proc.ts'
+import { pathKind, revealPath } from '../lib/reveal.ts'
 import {
   PROFILES_DIR,
   TARGET_LABEL,
@@ -30,6 +30,7 @@ import {
   containerArgs,
   containerOf,
   curlFtpConfig,
+  defaultPublishDir,
   ftpTarget,
   githubWorkflow,
   imageName,
@@ -43,6 +44,7 @@ import {
   publishArgs,
   publishTarget,
   resolveFolder,
+  settingsOf,
   validProfileName,
   validPropertyName,
   writePubxml
@@ -816,22 +818,58 @@ export class Publish {
 
   /** Opens a folder in Explorer, Finder or the desktop's file manager. */
   async openFolder(dir: string): Promise<boolean> {
-    const full = path.resolve(dir)
-    try {
-      if (!(await stat(full)).isDirectory()) fail('invalid_params', `${full} is not a folder.`)
-    } catch (error) {
-      if ((error as { code?: string }).code === 'invalid_params') throw error
-      fail('invalid_params', `${full} does not exist yet. Publish first.`)
+    const found = await pathKind(dir)
+    if (!found) fail('invalid_params', `${path.resolve(dir)} does not exist yet. Publish first.`)
+    if (!found.isDir) fail('invalid_params', `${found.full} is not a folder.`)
+    return revealPath(found.full, true)
+  }
+
+  /**
+   * The local folders a profile's files land in, most likely first: the folder itself for a Folder
+   * profile, the package's folder, the staging folder FTP and Azure uploads come from, or the
+   * SDK's publish folders (obj\…\PubTmp\Out for Web Deploy and zip deploy, bin\…\publish).
+   */
+  private localFolders(project: ProjectInfo, profile: PublishProfile, root: string): string[] {
+    const props = profile.properties
+    const projectDir = path.dirname(project.id)
+    const s = settingsOf(props)
+    const tfm = s.targetFramework || project.targetFrameworks[0] || ''
+    const rid = s.runtime ? [s.runtime] : []
+    const staged = path.join(root, '.orcanet', 'publish', slug(`${project.name}-${profile.name}`))
+    const pubTmp = path.join(projectDir, 'obj', s.configuration, tfm, ...rid, 'PubTmp', 'Out')
+    const sdk = path.resolve(joinPath(projectDir, props.PublishDir?.trim() || defaultPublishDir(s.configuration, tfm, s.runtime)))
+    switch (profile.target) {
+      case 'folder':
+        return [path.resolve(resolveFolder(props, projectDir, tfm))]
+      case 'package': {
+        const location = props.PackageLocation?.trim()
+        const pkg = location ? path.dirname(path.resolve(joinPath(projectDir, location.replace(/\$\(MSBuildProjectName\)/gi, path.basename(project.id).replace(/\.\w+$/, ''))))) : null
+        return [...(pkg ? [pkg] : []), pubTmp, sdk]
+      }
+      case 'ftp':
+        return [staged]
+      case 'azure-webapp':
+      case 'azure-functions':
+        return [staged, pubTmp, sdk]
+      case 'webdeploy':
+        return [pubTmp, sdk]
+      default:
+        return [sdk, pubTmp]
     }
-    const [file, args] = isWindows ? ['explorer.exe', [full]] : process.platform === 'darwin' ? ['open', [full]] : ['xdg-open', [full]]
-    try {
-      const child = spawn(file, args, { detached: true, stdio: 'ignore', windowsHide: false })
-      child.on('error', () => undefined)
-      child.unref()
-      return true
-    } catch {
-      return false
+  }
+
+  /** Opens the local folder a profile publishes into (see localFolders); answers which one. */
+  async openTarget(file: string): Promise<{ opened: boolean; path: string }> {
+    const d = await this.host.ensureDiscovery()
+    const { project, file: full } = this.locate(file)
+    if (!(await exists(full))) fail('invalid_params', 'That profile no longer exists. Refresh the Publish window.')
+    const profile = await this.read(full, project.id)
+    const candidates = this.localFolders(project, profile, d.root)
+    for (const dir of candidates) {
+      const found = await pathKind(dir)
+      if (found?.isDir) return { opened: revealPath(found.full, true), path: found.full }
     }
+    fail('invalid_params', `${candidates[0]} does not exist yet. Publish ${profile.name} first.`)
   }
 
   /** Writes `.github/workflows/<project>-<profile>.yml`, publishing like the profile on each push. */

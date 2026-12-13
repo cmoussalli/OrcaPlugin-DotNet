@@ -52,6 +52,7 @@ Open any folder with a `.sln`, `.slnx` or project file and your solution appears
 - **Hot Reload** (`dotnet watch`), **Run in Terminal**, **Stop**, **Stop All** and **Restart** right on the toolbar; Debug/Release and a target runtime apply to every run and build.
 - **Stop All** ends every running instance of the workspace's apps, including copies started outside Orca Dot Net (a terminal, another IDE, a stuck process), with the `dotnet run` or `dotnet watch` above them. Right-click a project and choose **Stop all App Instances** to do the same for one project.
 - **Live status:** running projects show a chip with their port; click it to open the app. Web and Blazor apps open in your browser as soon as they're listening, and an Aspire AppHost opens its dashboard.
+- **Open in File Explorer** in the right-click menu of every file, folder, project and solution: a folder opens, a file is selected in its folder (Reveal in Finder on a Mac).
 - **Favorites and startup projects** carry over to every worktree of the repository.
 - **Keyboard-first:** F5 start, Shift+F5 stop, Ctrl+Shift+F5 restart, Ctrl+Shift+B build, Ctrl+; search.
 
@@ -140,6 +141,7 @@ Laid out like Visual Studio's Publish page, and it uses **Visual Studio's own `.
 - A **New profile wizard** like Visual Studio's, plus **Import** of an Azure `.publishsettings` file.
 - Single file, ReadyToRun, trimming, self-contained, and target runtime.
 - **Generate a GitHub Actions workflow** that publishes the same way.
+- **Open folder** on every profile opens its target folder in File Explorer: a Folder profile's destination, a package's folder, or for FTP, IIS, containers and Azure, the local folder the files are published to before they are uploaded.
 - Passwords live in Orca's encrypted secrets, never in your profile files.
 
 ![The Publish window with a folder profile and its summary](docs/screenshots/publish.png)
@@ -244,6 +246,8 @@ In Orca **Settings → Plugins → Orca Dot Net**:
 - **Stop All** on the toolbar: stops every running instance of the workspace's apps, including copies started outside Orca Dot Net (a terminal, another IDE, a stuck process), together with the `dotnet run` or `dotnet watch` that launched them. The existing toolbar button that stops only the projects Orca Dot Net started is now called **Stop** (still Shift+F5).
 - **Stop all App Instances** in a project's right-click menu in the Solution Explorer: stops every running instance of that project, wherever it was started. The solution's right-click menu has **Stop All App Instances** for the whole workspace.
 - **Running Apps** window: lists every running .NET app with the ports it listens on, with a **Stop** button on each app and a button to stop every instance of its project.
+- **Open in File Explorer** in the Solution Explorer's right-click menu for every file, folder, project and solution.
+- **Open folder** on every publish profile, not just Folder profiles: it opens the profile's target folder, or the local publish output for profiles that upload (also under **More**).
 
 ## Development
 

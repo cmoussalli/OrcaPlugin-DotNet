@@ -264,14 +264,28 @@ function statusLine(p: PublishProfile): Child {
   return h('div', { class: 'status bad', title: last.error ?? '' }, ic('error'), `Publish failed ${when}: `, h('span', null, last.error ?? 'see the output'))
 }
 
+/**
+ * Opens the local folder the profile's files land in: the destination of a Folder profile, the
+ * package's folder, or the folder the files are published to before they are uploaded.
+ */
+function openTargetButton(p: PublishProfile, location: string): Child {
+  const what =
+    p.target === 'folder' ? location : p.target === 'package' ? 'the package folder' : 'the local publish output (what is uploaded)'
+  return tb('folder-open', `Open ${what} in File Explorer`, () => openTarget(p), { label: 'Open folder' })
+}
+
+async function openTarget(p: PublishProfile): Promise<void> {
+  const r = await ctx.tryCall<{ opened: boolean; path: string }>('publish.openTarget', { file: p.file })
+  if (!r.ok) ctx.flash(r.error, 'info', 8000)
+  else if (!r.value.opened) ctx.banner(`Could not open ${r.value.path}.`, 'warning')
+}
+
 function resultActions(p: PublishProfile, project: ProjectInfo): Child[] {
   const last = F.state?.history.find((r) => r.file === p.file && r.status === 'succeeded')
   const location = locationOf(p, project)
   const site = p.properties.SiteUrlToLaunchAfterPublish?.trim() || last?.siteUrl || ''
   const out: Child[] = []
-  if (p.target === 'folder') out.push(tb('folder-open', `Open ${location}`, () => ctx.call('publish.openFolder', { path: location }), { label: 'Open folder' }))
-  if (p.target === 'package' && last?.location)
-    out.push(tb('folder-open', 'Open the package folder', () => ctx.call('publish.openFolder', { path: last.location!.replace(/[\\/][^\\/]*$/, '') }), { label: 'Open folder' }))
+  out.push(openTargetButton(p, location))
   if (site) out.push(tb('globe', `Open ${site}`, () => ctx.openUrl(site), { label: 'Open site' }))
   out.push(tb('copy', 'Copy the target location', () => copy(last?.location ?? location), { label: 'Copy location' }))
   out.push(tb('output-pane', 'Show the publish output', () => ctx.showOutput(PUBLISH_SOURCE), { label: 'Output' }))
@@ -285,6 +299,7 @@ function moreMenu(p: PublishProfile, e: MouseEvent): void {
     { label: 'Rename…', icon: 'properties', action: () => startEdit(p, true) },
     { label: 'Duplicate', icon: 'copy', action: () => act<{ state: PublishState; profile: PublishProfile }>('publish.duplicate', { file: p.file }).then((r) => r && (F.file = r.profile.file)) },
     { label: 'Open Profile File', icon: 'file-code', action: () => ctx.openFile(p.file) },
+    { label: 'Open Target Folder in File Explorer', icon: 'folder-open', action: () => openTarget(p) },
     'sep',
     { label: 'Generate GitHub Actions Workflow', icon: 'workflow', action: () => workflow(p) },
     ...(p.hasPassword ? [{ label: 'Forget Saved Password', icon: 'key', action: () => act('publish.setPassword', { file: p.file, password: null }, 'Password forgotten.') } as MenuItem] : []),

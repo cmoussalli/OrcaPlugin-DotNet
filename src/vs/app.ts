@@ -791,6 +791,12 @@ function loadDir(dir: string): void {
 }
 
 const parentDir = (p: string) => p.replace(/[\\/][^\\/]*$/, '')
+
+/** What the system file manager is called here, for "Open in File Explorer". */
+const REVEAL_LABEL = /^Mac/i.test(navigator.platform) ? 'Reveal in Finder' : /^Win/i.test(navigator.platform) ? 'Open in File Explorer' : 'Open in File Manager'
+
+/** Shows a file (selected in its folder) or a folder (opened) in the system file manager. */
+const revealItem = (p: string): MenuItem => ({ label: REVEAL_LABEL, icon: 'folder-open', action: () => call('files.reveal', { path: p }) })
 const joinPath = (dir: string, name: string) => `${dir}${dir.includes('\\') ? '\\' : '/'}${name}`
 
 /** File and folder rows; folders open only when the person opens them (not while searching). */
@@ -838,6 +844,8 @@ function fileMenu(row: TreeRow): MenuItem[] {
     ...(row.kind === 'file' ? [{ label: 'Open', icon: 'go-to', bold: true, action: () => openFile(p) } as MenuItem] : []),
     ...(row.kind === 'dir' ? [{ label: row.open ? 'Collapse' : 'Expand', action: () => toggle(row.key) } as MenuItem] : []),
     { label: 'Refresh', icon: 'refresh', action: () => refreshDir(row.kind === 'dir' ? p : parentDir(p)) },
+    'sep',
+    revealItem(p),
     'sep',
     { label: 'Copy Full Path', icon: 'copy', action: () => copy(p) },
     { label: 'Copy Relative Path', action: () => copy(rel) }
@@ -1103,6 +1111,8 @@ function projectMenu(p: ProjectInfo): MenuItem[] {
     ...(p.kind === 'aspire' || ['web', 'worker', 'console', 'blazor'].includes(p.kind) ? [{ label: p.kind === 'aspire' ? 'Aspire Resources…' : 'Containers…', icon: p.kind === 'aspire' ? 'aspire2' : 'container', action: () => showTool('containers') }] : []),
     ...(live ? [{ label: 'Diagnostics (Counters, Trace, Dump)…', icon: 'chart', action: () => (diagnose(p.id), showTool('diag')) }] : []),
     'sep',
+    revealItem(p.id),
+    'sep',
     { label: isFavorite(p) ? 'Remove from Favorites' : 'Add to Favorites', icon: isFavorite(p) ? 'star' : 'star-outline', action: () => togglePref('favorites', p) },
     { label: 'View Output', icon: 'output-pane', disabled: !run && !S.logs[p.id]?.length, action: () => showOutput(p.id) }
   )
@@ -1126,6 +1136,7 @@ function solutionMenu(sln: SolutionInfo): MenuItem[] {
     { label: 'Manage NuGet Packages for Solution…', icon: 'package', action: () => showTool('nuget') },
     { label: 'Add New Project…', icon: 'new-item', action: () => (newProjectIn(sln.id), showTool('scaffold')) },
     { label: 'Worktrees and Agents…', icon: 'branch', action: () => showTool('worktrees') },
+    revealItem(sln.id),
     'sep',
     { label: `Start Startup Projects${startupCount ? ` (${startupCount})` : ''}`, icon: 'play', disabled: !startupCount, action: async () => {
       S.target = 'startup'
@@ -1146,6 +1157,8 @@ function rowMenu(row: TreeRow): MenuItem[] {
   if ((row.kind === 'file' || row.kind === 'dir' || row.kind === 'workspace') && row.path) return fileMenu(row)
   if (row.kind === 'solution' && row.solution) return solutionMenu(row.solution)
   if (row.kind === 'project' && row.project) return projectMenu(row.project)
+  if (row.kind === 'props' && row.project) return [revealItem(joinPath(parentDir(row.project.id), 'Properties'))]
+  if (row.kind === 'workflows' && discovery()?.root) return [revealItem(joinPath(joinPath(discovery()!.root, '.github'), 'workflows'))]
   if (row.kind === 'profile' && row.project && row.profile)
     return [
       {
